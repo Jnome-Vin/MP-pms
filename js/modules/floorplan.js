@@ -297,6 +297,29 @@ export default {
 
     bindHover(el);
     fitLabels(el);
+    // ผังรวมทั้งโครงการ: คลิกตรงไหนของรูป = เข้าไปดูเฟสนั้น (หาเฟสจากกรอบหน่วยเช่าที่ใกล้จุดคลิกที่สุด)
+    const fp = el.querySelector('#fp');
+    if (floor === 0 && fp) {
+      fp.classList.add('fp-all'); fp.title = 'คลิกที่ผังเพื่อเข้าไปดูเฟสนั้น';
+      // ย่อให้ทั้งผังพอดีความสูงหน้าจอ (ไม่ต้องเลื่อน) · #view ถูกขยายด้วย --ui-zoom จึงหารออก
+      const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
+      const avail = window.innerHeight - fp.getBoundingClientRect().top - 20;
+      if (avail > 200) { fp.style.maxWidth = Math.round(avail / z * (floorCfg(0)?.ratio || 1.6)) + 'px'; fp.style.margin = '0 auto'; }
+      const boxes = floorCfg(0)?.boxes || {};
+      fp.addEventListener('click', e => {
+        e.stopPropagation(); e.preventDefault();
+        const r = fp.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100, y = (e.clientY - r.top) / r.height * 100;
+        let best = null, dist = Infinity;
+        for (const [id, b] of Object.entries(boxes)) {
+          const f = db.get('rooms', id)?.floor; if (!f) continue;
+          const d = (b[0] + b[2] / 2 - x) ** 2 + (b[1] + b[3] / 2 - y) ** 2;
+          if (d < dist) { dist = d; best = f; }
+        }
+        if (!best || !phase.phaseList().some(p => p.no === best)) return;
+        floor = best; sel = null; phase.setPhase(best); document.dispatchEvent(new CustomEvent('phase-change'));
+      }, true);
+      return;
+    }
     if (WH) {   // คลิกห้องว่าง → ฟอร์มสัญญาใหม่ · ห้องที่มีผู้เช่า (หรือส่วนกลาง) → ป๊อปอัปรายละเอียด
       const open = id => {
         const r = db.get('rooms', id);
