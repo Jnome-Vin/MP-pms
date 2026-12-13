@@ -403,3 +403,8 @@ body:not(:has(#view)) .zoomer,body.locked .zoomer{display:none}
 .fp.fp-all{cursor:zoom-in}
 .fp.fp-all .room{pointer-events:none}
 .fp.fp-all .fp-note{background:#1b2a6b;color:#fff;font-weight:600;border-radius:6px;pointer-events:none}
+
+/* หน่วยเล็กบนผัง (เช่น 286/x): ลดขอบใน ให้เลขหน่วยใหญ่ขึ้น */
+@container (max-height:42px){.fp.has-img .fp-room .no{line-height:1}}
+.fp.has-img .fp-room.tight{padding:1px}
+.fp.has-img .fp-room.tight .no{line-height:1}

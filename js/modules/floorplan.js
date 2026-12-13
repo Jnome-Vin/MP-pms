@@ -124,26 +124,30 @@ function bindHover(el) {
   });
 }
 
-// ชื่อหน่วยบนผังที่มีรูปพื้นหลัง: ขนาดเดียวกันทุกหน่วย = ขนาดใหญ่ที่สุดที่ทุกหน่วยยังไม่ล้นพื้นที่ของตัวเอง (คำนวณใหม่เมื่อหน้าจอเปลี่ยนขนาด)
+// ชื่อหน่วยบนผังที่มีรูปพื้นหลัง: ขนาดมาตรฐานเดียวกันทุกเฟส (FP_FONT) ให้อ่านง่ายและหน้าตาเหมือนกัน
+// หน่วยที่เล็กเกินจะย่อเฉพาะหน่วยนั้น ไม่ดึงหน่วยอื่นให้เล็กตาม
+const FP_FONT = 18;
 let fitRO = null;
 function fitLabels(el) {
   fitRO?.disconnect(); fitRO = null;
   const fp = el.querySelector('#fp.has-img'); if (!fp) return;
   const run = () => {
     const rooms = [...fp.querySelectorAll('.fp-room')]; if (!rooms.length) return;
-    fp.style.setProperty('--fp-no', '100px');
-    let k = Infinity;
+    fp.style.setProperty('--fp-no', FP_FONT + 'px');
+    fp.style.setProperty('--fp-nm', Math.round(FP_FONT * 0.62) + 'px');
     for (const n of rooms) {
+      n.style.removeProperty('--fp-no'); n.style.removeProperty('--fp-nm'); n.classList.toggle('tight', n.offsetHeight < 46);
       const no = n.querySelector('.no'); if (!no || !no.scrollWidth) continue;
       const cs = getComputedStyle(n);
       const w = n.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const h = n.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-      k = Math.min(k, (w * 0.9) / no.scrollWidth, (h * 0.5) / no.scrollHeight);   // ครึ่งบนของความสูงให้ชื่อหน่วย ที่เหลือให้ชื่อผู้เช่า
+      const nm = n.querySelector('.nm'), hasName = nm && getComputedStyle(nm).display !== 'none';
+      const k = Math.min((w * 0.92) / no.scrollWidth, (h * (hasName ? 0.5 : 1)) / no.scrollHeight);   // มีชื่อผู้เช่า: ครึ่งบนให้เลขหน่วย · หน่วยเล็กที่ซ่อนชื่อ: ใช้ความสูงทั้งหมด
+      if (k < 1) {
+        const px = Math.max(9, Math.floor(FP_FONT * k));
+        n.style.setProperty('--fp-no', px + 'px'); n.style.setProperty('--fp-nm', Math.max(9, Math.round(px * 0.62)) + 'px');
+      }
     }
-    if (!isFinite(k)) return;
-    const px = Math.max(10, Math.min(34, Math.floor(100 * k)));
-    fp.style.setProperty('--fp-no', px + 'px');
-    fp.style.setProperty('--fp-nm', Math.max(10, Math.round(px * 0.55)) + 'px');
   };
   run();
   fitRO = new ResizeObserver(run); fitRO.observe(fp);
