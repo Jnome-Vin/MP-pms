@@ -205,9 +205,10 @@ async function backupPill(el, server) {
     if (age >= lim && !db.isEmpty()) { html = `⚠️ ไม่ได้สำรองข้อมูล ${age} วัน — กดเพื่อสำรอง`; act = async () => { await sec.downloadBackup(); toast('ดาวน์โหลดไฟล์สำรองแล้ว เก็บไฟล์ไว้นอกเครื่องนี้ด้วย', 4000); renderStatus(sync.status()); }; }
   } else {
     const s = await sec.serverStatus();
-    const old = s?.lastBackup ? (Date.now() - new Date(s.lastBackup).getTime()) / 864e5 : 99;
+    // ยังไม่เคยสำรอง (เพิ่งเปิดใช้ รอรอบแรกตี 2) ไม่ใช่ "ไม่ทำงานมา 99 วัน" — เตือนเฉพาะเมื่อเคยสำรองแล้วหยุดไปเกิน 2 วัน
+    const old = s?.lastBackup ? (Date.now() - new Date(s.lastBackup).getTime()) / 864e5 : 0;
     if (s && !s.backupOn) html = '⚠️ ยังไม่ได้เปิดสำรองข้อมูลอัตโนมัติ';
-    else if (s && old > 2) html = `⚠️ สำรองอัตโนมัติไม่ทำงานมา ${Math.floor(old)} วัน`;
+    else if (s && s.lastBackup && old > 2) html = `⚠️ สำรองอัตโนมัติไม่ทำงานมา ${Math.floor(old)} วัน`;
     act = () => nav.go('settings');
   }
   el.querySelector('[data-bk]')?.remove();

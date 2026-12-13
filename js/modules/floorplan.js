@@ -134,7 +134,7 @@ function fitLabels(el) {
   const run = () => {
     const rooms = [...fp.querySelectorAll('.fp-room')]; if (!rooms.length) return;
     fp.style.setProperty('--fp-no', FP_FONT + 'px');
-    fp.style.setProperty('--fp-nm', Math.round(FP_FONT * 0.62) + 'px');
+    const fits = [];
     for (const n of rooms) {
       n.style.removeProperty('--fp-no'); n.style.removeProperty('--fp-nm'); n.classList.toggle('tight', n.offsetHeight < 46);
       const no = n.querySelector('.no'); if (!no || !no.scrollWidth) continue;
@@ -143,10 +143,17 @@ function fitLabels(el) {
       const h = n.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       const nm = n.querySelector('.nm'), hasName = nm && getComputedStyle(nm).display !== 'none';
       const k = Math.min((w * 0.92) / no.scrollWidth, (h * (hasName ? 0.5 : 1)) / no.scrollHeight);   // มีชื่อผู้เช่า: ครึ่งบนให้เลขหน่วย · หน่วยเล็กที่ซ่อนชื่อ: ใช้ความสูงทั้งหมด
-      if (k < 1) {
-        const px = Math.max(9, Math.floor(FP_FONT * k));
-        n.style.setProperty('--fp-no', px + 'px'); n.style.setProperty('--fp-nm', Math.max(9, Math.round(px * 0.62)) + 'px');
-      }
+      fits.push({ n, k, area: n.offsetWidth * n.offsetHeight });
+    }
+    if (!fits.length) return;
+    // หน่วยขนาดปกติ (พื้นที่ ≥ ครึ่งของหน่วยใหญ่สุด) ใช้ขนาดเดียวกันทั้งหมด · หน่วยที่เล็กกว่านั้นย่อเฉพาะตัว
+    const big = Math.max(...fits.map(f => f.area));
+    const common = Math.max(9, Math.min(FP_FONT, Math.floor(FP_FONT * Math.min(...fits.filter(f => f.area >= big * 0.5).map(f => f.k)))));
+    fp.style.setProperty('--fp-no', common + 'px');
+    fp.style.setProperty('--fp-nm', Math.max(9, Math.round(common * 0.62)) + 'px');
+    for (const f of fits) {
+      const px = Math.max(9, Math.min(common, Math.floor(FP_FONT * f.k)));
+      if (px < common) { f.n.style.setProperty('--fp-no', px + 'px'); f.n.style.setProperty('--fp-nm', Math.max(9, Math.round(px * 0.62)) + 'px'); }
     }
   };
   run();
