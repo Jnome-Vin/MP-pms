@@ -408,3 +408,9 @@ body:not(:has(#view)) .zoomer,body.locked .zoomer{display:none}
 @container (max-height:42px){.fp.has-img .fp-room .no{line-height:1}}
 .fp.has-img .fp-room.tight{padding:1px}
 .fp.has-img .fp-room.tight .no{line-height:1}
+
+/* เตือนจดมิเตอร์ (mp14) */
+.meter-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border:2px solid var(--bad);border-radius:10px;background:var(--bad-soft)}
+.meter-notice .blink{color:var(--bad);font-weight:700;font-size:16px;margin-right:auto;animation:mnBlink 1s steps(1) infinite}
+@keyframes mnBlink{50%{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.meter-notice .blink{animation:none}}

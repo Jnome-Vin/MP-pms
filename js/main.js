@@ -1,6 +1,6 @@
 // จุดเริ่มต้นของแอป: โหลดฐานข้อมูล → เข้าสู่ระบบ → แสดงเมนูตามสิทธิ์
 // เพิ่มโมดูลใหม่: สร้างไฟล์ใน js/modules/ แล้วเพิ่มใน MODULES ด้านล่าง
-import { APP, KEY, UNIT, FLOOR, feature } from './core/config.js';
+import { APP, KEY, UNIT, FLOOR, feature, SITE } from './core/config.js';
 import * as db from './core/db.js';
 import * as auth from './core/auth.js';
 import * as sync from './core/sync.js';
@@ -22,6 +22,7 @@ import { showLock } from './modules/lock.js';
 import * as acc from './core/access.js';
 import { preloadAssets } from './core/docs.js';
 import { migrateData } from './core/model.js';
+import * as M from './core/model.js';
 import { checkBirthdays } from './modules/birthdays.js';
 import { printScreen } from './core/print.js';
 import { loadFile as loadLayoutFile } from './core/layout.js';
@@ -149,11 +150,12 @@ function renderShell() {
     </nav>
     <main>
       <div class="statusbar" id="statusbar"></div>
+      <div id="meter-notice"></div>
       <section id="view"></section>
     </main>
   </div>`;
   $('#root').querySelectorAll('[data-m]').forEach(b => b.onclick = () => nav.go(b.dataset.m));
-  $('[data-out]').onclick = () => { auth.logout(); route(); };
+  $('[data-out]').onclick = () => { try { sessionStorage.removeItem(KEY('meterAck')); } catch {} auth.logout(); route(); };
   $('[data-lock]').onclick = () => showLock();
   $('[data-autohide]').onchange = e => { autoHide(e.target.checked); $('.app').classList.toggle('autohide', e.target.checked); };
   $('[data-pw]').onclick = () => {
@@ -163,6 +165,7 @@ function renderShell() {
   if (unsubStatus) unsubStatus();
   unsubStatus = sync.onStatus(renderStatus);
   renderView();
+  meterNotice();
   setTimeout(() => checkBirthdays().catch(console.error), 600);   // เตือนวันเกิดผู้เช่าเดือนนี้ (วันละครั้ง)
 }
 let unsubStatus = null;
@@ -190,8 +193,37 @@ function renderStatus(st) {
   el.querySelectorAll('[data-phase]').forEach(b => b.onclick = () => { phase.setPhase(+b.dataset.phase); document.dispatchEvent(new CustomEvent('phase-change')); });
   el.querySelector('[data-print]').onclick = () => printScreen();
   backupPill(el, st.server);
+  meterNotice();
   el.querySelector('[data-sync]')?.addEventListener('click', () => sync.run());
   el.querySelector('[data-reauth]')?.addEventListener('click', () => openReauth(() => { sync.tokenReady(); sync.run(); renderShell(); }));
+}
+
+// เตือนจดมิเตอร์น้ำประปา-ไฟฟ้า (ตัวอักษรแดงกระพริบใต้แถบสถานะ)
+//   ตั้งแต่วันที่ 23 = รอบบิลเดือนหน้า · ก่อนวันที่ 23 = รอบบิลเดือนนี้ (ถ้ายังค้างจากรอบก่อน)
+//   เตือนจนกว่าทุกสัญญาที่มีมิเตอร์จะมีใบแจ้งหนี้งวดนั้น (ออกแล้ว ไม่ใช่ฉบับร่าง) ที่บันทึกเลขมิเตอร์ใหม่
+//   กด "รับทราบ" = ซ่อนจนกว่าจะเข้าโปรแกรมครั้งถัดไป (ปิดแท็บ/ออกจากระบบแล้วเข้าใหม่จะเตือนอีก)
+//   เฟสที่ตั้ง noMeter ใน site.js (เช่น ที่ดินเปล่า) ไม่ต้องจดมิเตอร์
+const TH_MON = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+export function meterDue(d = new Date()) {
+  const x = new Date(d.getFullYear(), d.getMonth() + (d.getDate() >= 23 ? 1 : 0), 1);
+  const P = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
+  const noMeter = new Set((SITE.floors || []).filter(f => f.noMeter).map(f => Number(f.no)));
+  const left = db.all('tenants').filter(t => t.active && String(t.since || '') < `${P}-01`)
+    .filter(t => { const r = db.get('rooms', t.room); return r && !noMeter.has(Number(r.floor)); })
+    .filter(t => { const b = db.get('bills', M.billId(P, t.room)); return !(b && b.status && b.status !== 'draft' && b.wCur != null && (b.eCur != null || b.selfE)); });
+  return { period: P, month: `${TH_MON[x.getMonth()]} ${x.getFullYear() + 543}`, left };
+}
+function meterNotice() {
+  const el = $('#meter-notice'); if (!el) return;
+  const s = auth.current(), ackKey = KEY('meterAck');
+  const due = visible().some(m => m.id === 'billing') ? meterDue() : null;
+  const ackVal = `${s?.email || ''}|${due?.period}`;
+  let acked = false; try { acked = sessionStorage.getItem(ackKey) === ackVal; } catch {}
+  if (!due || !due.left.length || acked) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="meter-notice no-print" role="alert"><span class="blink">⚠️ ถึงเวลาจดมิเตอร์น้ำประปา-ไฟฟ้า รอบบิลเดือน${due.month} — ยังไม่ได้จดมิเตอร์/ออกใบแจ้งหนี้ ${due.left.length} สัญญา</span>
+    <button class="btn sm" data-mgo>ไปจดมิเตอร์ / ทำใบแจ้งหนี้</button><button class="btn sm pri" data-mok>รับทราบ</button></div>`;
+  el.querySelector('[data-mgo]').onclick = () => nav.go('billing', { period: due.period });
+  el.querySelector('[data-mok]').onclick = () => { try { sessionStorage.setItem(ackKey, ackVal); } catch {} el.innerHTML = ''; };
 }
 
 // เตือนเรื่องสำรองข้อมูลบนแถบสถานะ (เฉพาะผู้ที่เห็นเมนูตั้งค่า)

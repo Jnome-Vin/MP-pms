@@ -495,6 +495,7 @@ async function openBill(b, rerender) {
 export default {
   id: 'billing', title: 'จดมิเตอร์ / ออกบิล', icon: '🧾',
   render(el, nav, arg) {
+    if (arg?.period) { period = arg.period; arg.period = null; }   // จากแถบเตือนจดมิเตอร์
     if (arg?.room) { focusRoom = arg.room; const lb = db.all('bills').filter(b => b.room === arg.room).map(b => b.period).sort().pop(); if (lb) period = lb; arg.room = null; }
     const rows = rowsFor();
     const ready = rows.filter(b => M.calcBill(b).ready), drafts = ready.filter(b => b.status === 'draft');
