@@ -271,6 +271,21 @@ function bindEdit(el, re) {
   $e('#fp-save').onclick = async () => { await L.save(draft); draft = null; toast('บันทึกผังแล้ว'); re(); };
 }
 
+// จัดผังให้พอดีหน้าจอ: ย่อให้ทั้งผังอยู่ในความสูงที่เหลือ (ไม่ต้องเลื่อน) แล้ววางกึ่งกลางทั้งแนวนอนและแนวตั้ง (mp15)
+// #view ถูกขยายด้วย --ui-zoom จึงหารออก · ไม่ใช้ตอนปรับผัง
+function fitPlan(fp) {
+  if (!fp?.isConnected || fp.classList.contains('edit')) return;
+  const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1, ratio = Number(fp.dataset.ratio) || 1.6;
+  fp.style.maxWidth = ''; fp.style.margin = '0 auto';
+  const avail = window.innerHeight - fp.getBoundingClientRect().top - 24;
+  if (avail < 200) return;
+  fp.style.maxWidth = Math.round(avail / z * ratio) + 'px';
+  const spare = avail - fp.getBoundingClientRect().height;
+  if (spare > 16) fp.style.marginTop = Math.round(spare / 2 / z) + 'px';
+}
+let fitT = 0;
+addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(() => fitPlan(document.querySelector('#fp')), 120); });
+
 export default {
   id: 'floorplan', title: 'ผัง' + UNIT, icon: '🏢',
   render(el, nav, arg) {
@@ -310,12 +325,9 @@ export default {
     fitLabels(el);
     // ผังรวมทั้งโครงการ: คลิกตรงไหนของรูป = เข้าไปดูเฟสนั้น (หาเฟสจากกรอบหน่วยเช่าที่ใกล้จุดคลิกที่สุด)
     const fp = el.querySelector('#fp');
+    if (fp) { fp.dataset.ratio = cfg?.ratio || 1.6; fitPlan(fp); }
     if (floor === 0 && fp) {
       fp.classList.add('fp-all'); fp.title = 'คลิกที่ผังเพื่อเข้าไปดูเฟสนั้น';
-      // ย่อให้ทั้งผังพอดีความสูงหน้าจอ (ไม่ต้องเลื่อน) · #view ถูกขยายด้วย --ui-zoom จึงหารออก
-      const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
-      const avail = window.innerHeight - fp.getBoundingClientRect().top - 20;
-      if (avail > 200) { fp.style.maxWidth = Math.round(avail / z * (floorCfg(0)?.ratio || 1.6)) + 'px'; fp.style.margin = '0 auto'; }
       const boxes = floorCfg(0)?.boxes || {};
       fp.addEventListener('click', e => {
         e.stopPropagation(); e.preventDefault();
