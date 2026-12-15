@@ -138,7 +138,7 @@ export function missingInfo(t) {
   if (!t || t.active === false) return [];
   const m = [], p = acc.current().personal;   // ผู้ที่ไม่เห็นข้อมูลส่วนบุคคลจะไม่ถูกเตือนเรื่องที่ตัวเองมองไม่เห็น
   if (t.contract?.kind === 'wh') {   // ผู้เช่าคลัง: เอกสารประกอบสัญญาแทนรูปบัตร (นิติบุคคล / ผู้รับมอบอำนาจ)
-    const DOC = { cert: 'หนังสือรับรองบริษัท', dirId: 'บัตรกรรมการ', poa: 'หนังสือมอบอำนาจ', proxyId: 'บัตรผู้รับมอบอำนาจ' };
+    const DOC = { signed: 'ไฟล์สัญญาเดิม', cert: 'หนังสือรับรองบริษัท', dirId: 'บัตรกรรมการ', poa: 'หนังสือมอบอำนาจ', proxyId: 'บัตรผู้รับมอบอำนาจ' };
     if (p) for (const k of t.docsNeed || []) if (!(t.docs || []).includes(k)) m.push(DOC[k] || k);
     if (!String(t.phone || '').trim()) m.push('เบอร์โทร');
     if (p && !String(t.address || '').trim()) m.push('ที่อยู่');

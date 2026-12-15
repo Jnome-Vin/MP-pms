@@ -63,7 +63,7 @@ export function defaults(t) {
   };
 }
 const extraList = C => (C.extras || []).filter(x => has(x.name) || has(x.amt));
-export const total = C => C.kind === 'wh' ? (Number(C.deposit) || 0) + (Number(C.clean) || 0) + (Number(C.keyDep) || 0) : ['firstAmount', 'deposit', 'clean', 'fridgeFee', 'motoFee'].reduce((a, k) => a + (Number(C[k]) || 0), 0) + extraList(C).reduce((a, x) => a + (Number(x.amt) || 0), 0);
+export const total = C => C.kind === 'wh' ? (Number(C.deposit) || 0) + (Number(C.clean) || 0) + (Number(C.keyDep) || 0) + (C.legacy ? Number(C.otherDep) || 0 : 0) : ['firstAmount', 'deposit', 'clean', 'fridgeFee', 'motoFee'].reduce((a, k) => a + (Number(C[k]) || 0), 0) + extraList(C).reduce((a, x) => a + (Number(x.amt) || 0), 0);
 
 // ---------- บล็อกเนื้อหา ----------
 // run: { t: ข้อความ, c: สี, b, i, u, dots: จำนวนจุด (ช่องว่าง), nw: ห้ามตัดบรรทัด (กลุ่ม) }
