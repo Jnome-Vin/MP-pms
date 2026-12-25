@@ -178,7 +178,7 @@ export async function refundDocHtml(t) {
   const [y, m, dd] = String(d.date || '').split('-').map(Number);
   const red = s => `<span style="color:#c00">${s}</span>`;
   const rows = [];
-  if (d.wu != null) rows.push(['ค่าน้ำประปา', `( ${d.wPrev} - ${d.wCur} )${d.wMin != null ? ' ขั้นต่ำ' : ''}`, d.wMin ?? d.wu, d.wRate, d.water]);
+  if (d.wu != null) rows.push(['ค่าน้ำประปา', `( ${d.wPrev} - ${d.wCur} )${d.wOver ? M.overTxt(d.wFlat, d.wOver, d.wRate) : d.wTier ? ' เหมาจ่ายขั้นต่ำ' : d.wMin != null ? ' ขั้นต่ำ' : ''}`, d.wMin ?? d.wu, d.wTier ? null : d.wRate, d.water]);
   if (d.eu != null) rows.push(['ค่าไฟฟ้า', `( ${d.ePrev} - ${d.eCur} )${d.eMin != null ? ' ขั้นต่ำ' : ''}`, d.eMin ?? d.eu, d.eRate, d.elec]);
   (d.items || []).forEach(o => rows.push([o.name || 'รายการหัก', '', null, null, o.amount]));
   const how = !back ? 'ผู้เช่าต้องชำระเพิ่มตามยอดข้างต้น'

@@ -292,10 +292,11 @@ export async function moveOut(t, done) {
     box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { items.splice(+b.dataset.rm, 1); if (!items.length) items.push({ name: '', amount: '' }); drawItems(); calc(); });
   };
   const doc = () => {
-    const c = M.calcBill({ room: t.room, period: '0000-00', wPrev: n('mo-wp'), wCur: n('mo-wc'), wRate: rt.water, ePrev: n('mo-ep'), eCur: n('mo-ec'), eRate: rt.elec });
+    const wt = M.meterSetup(t, t.room, '9999-12').tier;   // ค่าน้ำตอนย้ายออกคิดเหมาจ่ายตามสัญญาเหมือนในบิล
+    const c = M.calcBill({ room: t.room, period: '0000-00', wPrev: n('mo-wp'), wCur: n('mo-wc'), wRate: rt.water, ePrev: n('mo-ep'), eCur: n('mo-ec'), eRate: rt.elec, ...(wt ? { tier: { ...wt, eTable: [] }, wAdd: true } : {}) });
     const ded = items.filter(o => o.name || Number(o.amount)).map(o => ({ name: o.name.trim(), amount: Number(o.amount) || 0 }));
     const deposit = n('mo-dep') || 0, totalDed = c.water + c.elec + ded.reduce((a, o) => a + o.amount, 0);
-    return { date: v('mo-date'), deposit, wPrev: n('mo-wp'), wCur: n('mo-wc'), wu: c.wu, wRate: rt.water, water: c.water, wMin: c.wMin ? c.wBilled : null,
+    return { date: v('mo-date'), deposit, wPrev: n('mo-wp'), wCur: n('mo-wc'), wu: c.wu, wRate: rt.water, water: c.water, wMin: c.wMin ? c.wBilled : null, wTier: c.wTier, wOver: c.wOver, wFlat: c.wOver ? Math.round((c.water - c.wOver * rt.water) * 100) / 100 : null,
       ePrev: n('mo-ep'), eCur: n('mo-ec'), eu: c.eu, eRate: rt.elec, elec: c.elec, eMin: c.eMin ? c.eBilled : null, items: ded, totalDed, refund: Math.round((deposit - totalDed) * 100) / 100,
       refundMethod: how, ...(how === 'transfer' ? { bank: v('mo-bank').trim(), acctNo: v('mo-acctno').trim(), acctName: v('mo-acctname').trim() } : {}) };
   };

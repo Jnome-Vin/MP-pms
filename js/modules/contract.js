@@ -445,6 +445,7 @@ async function openContractWH(tIn = {}, done) {
   let t = isNew ? { id: uid('t-'), room: vacant.some(r => r.id === tIn.room) ? tIn.room : vacant[0].id, rent: 0, deposit: 0, occupants: [], lang: 'th', active: true, ...tIn, id: uid('t-') } : db.get('tenants', tIn.id);
   if (isNew && !tIn.rent) t.rent = Number(db.get('rooms', t.room)?.rent) || 0;
   const C = { ...K.defaultsWH(t), ...(t.contract?.kind === 'wh' ? t.contract : {}) };
+  C.wAdd = t.contract?.kind === 'wh' ? !!t.contract.wAdd : true;   // สัญญาที่ทำไว้ก่อน 25 ธ.ค. 2569 พิมพ์ซ้ำได้ข้อความเดิม
   if (!String(C.contractNo || '').trim()) C.contractNo = K.nextContractNo(C.room);
   C.photos = (C.photos || []).map(x => ({ ...x }));
   C.extraRooms = (C.extraRooms || t.extraRooms || []).filter(id => id && id !== C.room);
@@ -489,7 +490,7 @@ async function openContractWH(tIn = {}, done) {
           <div><h5 class="wh-h">💧 น้ำประปา</h5>
             <label class="l">จำนวนมิเตอร์น้ำ (มาตร)</label><div class="wh-cnt"><button type="button" class="btn sm" data-cnt="w:-1">−</button><b id="c-nW">1</b><button type="button" class="btn sm" data-cnt="w:1">+</button></div>
             <div id="c-mw"></div>
-            ${f('wRate', 'ค่าน้ำ บาท/หน่วย (เกินขั้นต่ำ)', 'f-blue', num)}${f('wMinUnits', 'ค่าน้ำขั้นต่ำ: 0 ถึง (หน่วย)', 'f-blue', 'inputmode="numeric"')}
+            ${f('wRate', 'ค่าน้ำ บาท/หน่วย (เฉพาะหน่วยที่เกินขั้นต่ำ)', 'f-blue', num)}${f('wMinUnits', 'ค่าน้ำขั้นต่ำ: 0 ถึง (หน่วย)', 'f-blue', 'inputmode="numeric"')}
             ${f('wMinAmount', 'ค่าน้ำเหมาจ่ายขั้นต่ำ (บาท)', 'f-blue', num)}</div>
           <div id="c-ebox"><h5 class="wh-h">⚡ ไฟฟ้า</h5>
             <label class="l">จำนวนมิเตอร์ไฟฟ้า (มาตร)</label><div class="wh-cnt"><button type="button" class="btn sm" data-cnt="e:-1">−</button><b id="c-nE">1</b><button type="button" class="btn sm" data-cnt="e:1">+</button></div>
@@ -497,7 +498,7 @@ async function openContractWH(tIn = {}, done) {
             ${f('eRate', 'ค่าไฟ บาท/หน่วย (ตั้งแต่ 21 หน่วย)', 'f-blue', num)}
             ${f('eTable', 'ตารางค่าไฟ 0–20 หน่วย (บาท 21 ค่า คั่นด้วย ,)', 'f-blue').slice(0, -6)}<div class="auto" id="c-etab"></div></div></div>
         </div>
-        <p class="note" style="margin:6px 0 0">มีหลายมิเตอร์: ตอนออกบิลรวมหน่วยทุกมิเตอร์ของชนิดเดียวกันก่อน แล้วคิดตามขั้นต่ำ/ตารางของสัญญานี้</p></div>
+        <p class="note" style="margin:6px 0 0">มีหลายมิเตอร์: ตอนออกบิลคิดขั้นต่ำ/ตารางของสัญญานี้แยกทีละมิเตอร์ แล้วค่อยรวมเงิน</p></div>
       <div class="sec nl-only"><h4>✍️ 4. ผู้ลงนาม</h4>
         <div class="g2">
           ${f('lessorSigner', 'กรรมการผู้มีอำนาจลงนาม (ฝ่ายผู้ให้เช่า)', 'f-blue', '', true)}

@@ -67,7 +67,12 @@ const unitsOf = (b, k) => {
   return u;
 };
 // อัตราตามสัญญาเช่าคลัง (b.tier): น้ำ 0–wUnits หน่วยเหมาจ่าย wAmount · ไฟ 0–20 หน่วยตามตาราง eTable (21 ค่า) · เกินจากนั้นคิดหน่วย × อัตรา
-function tierW(units, rate, t) { return units <= Number(t.wUnits) ? { amount: Number(t.wAmount) || 0, billed: units, min: false, tier: true } : { amount: units * rate, billed: units, min: false }; }
+// น้ำที่เกินเหมาจ่าย (เหมือน MR · เจ้าของสั่ง 25 ธ.ค. 2569): เหมาจ่าย + เฉพาะหน่วยที่เกิน × อัตรา เช่น 11 หน่วย = 160 + 17 = 177
+// บิลงวดก่อน ม.ค. 2570 และบิลที่รับชำระไปแล้วก่อนเปลี่ยน คงวิธีเดิม (ทุกหน่วย × อัตรา) · wAdd ในบิล = วิธีที่บิลใบนั้นใช้
+export const waterAdd = b => b.wAdd ?? (b.period >= '2027-01' && !(Number(b.paidTotal) > 0));
+function tierW(units, rate, t, add) {
+  if (add && units > Number(t.wUnits)) { const over = Math.round((units - Number(t.wUnits)) * 100) / 100; return { amount: (Number(t.wAmount) || 0) + over * rate, billed: units, min: false, tier: true, over }; }
+  return units <= Number(t.wUnits) ? { amount: Number(t.wAmount) || 0, billed: units, min: false, tier: true } : { amount: units * rate, billed: units, min: false }; }
 function tierE(units, rate, t) { return units >= 0 && units < t.eTable.length ? { amount: Number(t.eTable[units]) || 0, billed: units, min: false, tier: true } : { amount: units * rate, billed: units, min: false }; }
 // คลังที่มีหลายมิเตอร์: คิดเหมาจ่าย/ขั้นต่ำ/ตาราง แยกทีละมิเตอร์ แล้วค่อยรวมเงิน (เจ้าของสั่ง 25 ธ.ค. 2569)
 // บิลงวดก่อน ม.ค. 2570 และบิลที่รับชำระไปแล้วก่อนเปลี่ยน คงวิธีเดิม (รวมหน่วย) เพื่อไม่ให้ยอดเก่าเปลี่ยน · mxSep ในบิล = วิธีที่บิลใบนั้นใช้
@@ -83,7 +88,7 @@ export function calcBill(b) {
   const wu = unitsOf(b, 'w');
   const eu = b.selfE ? null : unitsOf(b, 'e');
   const applyMin = r.minOn && !room?.noMin, T = b.tier || null;
-  const calcW = u => T && u != null && T.wUnits !== '' && T.wUnits != null ? tierW(u, Number(b.wRate) || 0, T) : utility(u, Number(b.wRate) || 0, minUnits('w'), applyMin);
+  const calcW = u => T && u != null && T.wUnits !== '' && T.wUnits != null ? tierW(u, Number(b.wRate) || 0, T, waterAdd(b)) : utility(u, Number(b.wRate) || 0, minUnits('w'), applyMin);
   const calcE = u => T && u != null && T.eTable?.length === 21 ? tierE(u, Number(b.eRate) || 0, T) : utility(u, Number(b.eRate) || 0, minUnits('e'), applyMin);
   // แยกทีละมิเตอร์เมื่อมีตั้งแต่ 2 ตัวขึ้นไป
   const split = (k, u, f) => { const l = u != null && sepMeters(b) && !b.legacy ? metersOf(b, k) : null; return l && l.length > 1 ? l.map(m => { const x = f(m.u); return { ...m, ...x, amount: round(x.amount) }; }) : null; };
@@ -99,10 +104,11 @@ export function calcBill(b) {
   const total = round((Number(b.rent) || 0) + water + elec + (Number(b.fridge) || 0) + (Number(b.parking) || 0) + (Number(b.phone) || 0) + other);
   const paid = round((b.payments || []).reduce((a, p) => a + (Number(p.amount) || 0) + (Number(p.wht) || 0), 0));   // ภาษีหัก ณ ที่จ่ายถือเป็นยอดที่ชำระแล้ว
   return { wu, eu, wParts, eParts, water: round(water), elec: round(elec), items, other, total, paid, balance: round(total - paid), ready: wu != null && (eu != null || !!b.selfE),
-    wMin: !legacyW && wx.min, eMin: !legacyE && ex.min, wBilled: wx.billed, eBilled: ex.billed, wTier: !!wx.tier, eTier: !!ex.tier };
+    wMin: !legacyW && wx.min, eMin: !legacyE && ex.min, wBilled: wx.billed, eBilled: ex.billed, wTier: !!wx.tier, wOver: wx.over || 0, eTier: !!ex.tier };
 }
 const round = n => Math.round(n * 100) / 100;
 
+export const overTxt = (flat, over, rate) => ` เหมาจ่าย ${flat} + เกิน ${over} หน่วย × ${rate}`;
 // บรรทัดในบิล (ใช้ทั้งพิมพ์ จอ และ LINE)
 export function billLines(b, lang = langOf(b)) {
   const c = calcBill(b), en = lang === 'en', L = [];
@@ -113,15 +119,16 @@ export function billLines(b, lang = langOf(b)) {
   // บิลรวมหลายคลัง (b.rooms): ใส่เลขคลังหน้าเลขมิเตอร์ เช่น 288 ( 1200 - 1208 ) + 288/1 ( 3410 - 3425 )
   const tag = n => b.rooms?.length > 1 && n ? `${n} ` : '';
   const segs = (k, p, cur) => [[p, cur, b.rooms?.[0]], ...(b.mx || []).filter(m => m.k === k).map(m => [m.prev, m.cur, m.name])].map(([x, y, n]) => `${tag(n)}( ${x} - ${y} )`).join(' + ');
-  const tierTxt = k => en ? ' (contract rate)' : k === 'w' ? ' เหมาจ่ายขั้นต่ำ' : ' ตามตารางขั้นต่ำ';
+  const overSub = n => en ? ` flat ${b.tier.wAmount} + ${n} × ${b.wRate}` : overTxt(b.tier.wAmount, n, b.wRate);
+  const tierTxt = (k, over) => k === 'w' && over ? overSub(over) : en ? ' (contract rate)' : k === 'w' ? ' เหมาจ่ายขั้นต่ำ' : ' ตามตารางขั้นต่ำ';
   // แยก 1 บรรทัดต่อ 1 มิเตอร์
   const partLines = (k, l) => l.forEach((m, i) => { const w = k === 'w', rate = w ? b.wRate : b.eRate;
-    const how = m.tier ? tierTxt(k) : m.min ? minTxt : '';
+    const how = m.tier ? tierTxt(k, m.over) : m.min ? minTxt : '';
     L.push({ label: w ? (en ? 'Water' : 'ค่าน้ำประปา') : (en ? 'Electricity' : 'ค่าไฟฟ้า'), sub: `${m.name || (en ? 'Meter ' : 'มิเตอร์ ') + (i + 1)} ( ${m.prev} - ${m.cur} )${how}`, qty: m.min ? m.billed : m.u, price: m.tier ? null : rate, amount: m.amount }); });
   if (c.eParts) partLines('e', c.eParts);
   else if (c.eu != null) L.push({ label: en ? 'Electricity' : 'ค่าไฟฟ้า', sub: `${segs('e', b.ePrev, b.eCur)}${c.eTier ? tierTxt('e') : c.eMin ? minTxt : ''}`, qty: c.eMin ? c.eBilled : c.eu, price: c.eTier ? null : b.eRate, amount: c.elec });
   if (c.wParts) partLines('w', c.wParts);
-  else if (c.wu != null) L.push({ label: en ? 'Water' : 'ค่าน้ำประปา', sub: `${segs('w', b.wPrev, b.wCur)}${c.wTier ? tierTxt('w') : c.wMin ? minTxt : ''}`, qty: c.wMin ? c.wBilled : c.wu, price: c.wTier ? null : b.wRate, amount: c.water });
+  else if (c.wu != null) L.push({ label: en ? 'Water' : 'ค่าน้ำประปา', sub: `${segs('w', b.wPrev, b.wCur)}${c.wTier ? tierTxt('w', c.wOver) : c.wMin ? minTxt : ''}`, qty: c.wMin ? c.wBilled : c.wu, price: c.wTier ? null : b.wRate, amount: c.water });
   if (b.fridge) L.push({ label: en ? 'Refrigerator' : 'ค่าเช่าตู้เย็น', amount: b.fridge });
   if (b.parking) L.push({ label: en ? 'Parking' : 'ค่าที่จอดรถ', sub: slotsOf(b.room).map(s => s.id).join(', '), amount: b.parking });
   if (b.phone) L.push({ label: en ? 'Telephone' : 'ค่าโทรศัพท์', amount: b.phone });
