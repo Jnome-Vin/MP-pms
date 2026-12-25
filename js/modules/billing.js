@@ -32,7 +32,7 @@ function billFor(r) {
   return { id: M.billId(period, r.id), period, room: r.id, tenantId: t?.id || '', tenantName: t?.name || lastName || r.label || '', lang: t?.lang || 'th',
     rent: t ? Number(t.rent ?? r.rent) || 0 : (r.kind === 'room' ? 0 : Number(r.rent) || 0),
     wPrev: ms.wPrev !== undefined ? ms.wPrev : pm.w, wCur: null, wRate: rt.water, ePrev: ms.selfE ? null : ms.ePrev !== undefined ? ms.ePrev : pm.e, eCur: null, eRate: rt.elec,
-    ...(ms.selfE ? { selfE: true } : {}), ...(ms.mx.length ? { mx: ms.mx } : {}), ...(ms.tier ? { tier: ms.tier } : {}),
+    ...(ms.selfE ? { selfE: true } : {}), ...(ms.mx.length ? { mx: ms.mx, mxSep: true } : {}), ...(ms.tier ? { tier: ms.tier } : {}),
     ...(t?.extraRooms?.length ? { rooms: M.roomsOfTenant(t) } : {}),   // สัญญาหลายคลัง: บิลรวมใบเดียว
     fridge: Number(t?.fridge) || 0, parking: Number(t?.parkingFee) || 0, items: [], payments: [], status: 'draft', _new: true };
 }
@@ -44,12 +44,13 @@ function prevUnits(room) {
   return b ? M.calcBill(b) : null;
 }
 const odd = b => { const c = M.calcBill(b), p = prevUnits(b.room);
+  if ([...(c.wParts || []), ...(c.eParts || [])].some(m => m.u < 0)) return true;   // มิเตอร์ตัวใดตัวหนึ่งถอยหลัง
   return (c.wu != null && c.wu < 0) || (c.eu != null && c.eu < 0) || (p && c.eu != null && p.eu > 0 && c.eu > p.eu * 2.5) || (p && c.wu != null && p.wu > 0 && c.wu > p.wu * 3); };
 
 // เก็บยอดที่คำนวณไว้ในบิลด้วย (ให้ Google Sheet อ่านง่าย)
 async function save(b) {
   const { _new, ...rec } = b, c = M.calcBill(rec);
-  return db.put('bills', { ...rec, water: c.water, elec: c.elec, total: c.total, paidTotal: c.paid });
+  return db.put('bills', { ...rec, ...(rec.mx?.length ? { mxSep: M.sepMeters(rec) } : {}), water: c.water, elec: c.elec, total: c.total, paidTotal: c.paid });
 }
 
 async function issue(b) {
