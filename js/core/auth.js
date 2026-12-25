@@ -20,7 +20,7 @@ const PERMS = {
 };
 let session = null;
 export const current = () => session;
-export const can = perm => !!session && (PERMS[perm] ? PERMS[perm].includes(session.role) : true);
+export const can = perm => !!session && (PERMS[perm] ? PERMS[perm].includes(session.role) : true) && (perm !== 'settings.view' || acc.current().settings);
 
 // ---------- hash (ต้องเหมือน backend/Auth.gs) ----------
 async function sha256hex(s) {
@@ -38,7 +38,7 @@ export function randomString(n = 10, chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghij
 }
 // รหัสชั่วคราว: ตัวอักษร 9 ตัว + ตัวเลข 2 ตัว (ผ่านกติการหัสผ่านเสมอ)
 const tempPassword = () => randomString(9, 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz') + randomString(2, '23456789');
-const norm = e => String(e || '').trim().toLowerCase();
+const norm = e => String(e || '').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g, '').trim().toLowerCase();   // เหมือน norm_ ใน backend/Auth.gs
 
 // ---------- session ----------
 const SKEY = KEY('session');
@@ -57,7 +57,7 @@ function makeSession(u, token, offline = false) {
     exp: new Date(Date.now() + APP.sessionHours * 3600e3).toISOString() };
 }
 // สิทธิ์การมองเห็นของผู้ใช้ (server ส่งมาใน user.access · โหมดเครื่องเดียวอ่านจากบัญชีในเครื่อง)
-const accessOf = u => acc.normalize(u.access || { role: u.role, hide: u.hide, personal: u.personal, floors: u.floors });
+const accessOf = u => acc.normalize(u.access || { role: u.role, hide: u.hide, personal: u.personal, floors: u.floors, settings: u.settings });
 // ข้อมูลในเครื่องต้องตรงกับสิทธิ์ของผู้ที่เข้าสู่ระบบ: ถ้าสิทธิ์ต่างจากข้อมูลที่เก็บไว้ ให้ล้างแล้วดึงจาก server ใหม่ทั้งหมด
 // (กันผู้ใช้ที่ถูกจำกัดสิทธิ์เห็นข้อมูลที่ผู้ใช้สิทธิ์เต็มเคยดึงมาเก็บไว้ในเครื่องเดียวกัน)
 async function prepareCache(access, online) {
@@ -195,14 +195,33 @@ export async function addUser({ email, name, role }) {
 export async function updateUser(email, patch) {
   guard();
   if (email === session.email && (patch.role && patch.role !== 'admin' || patch.active === false)) throw new Error('ไม่สามารถลดสิทธิ์หรือปิดบัญชีของตัวเองได้');
-  if (isServerMode()) return api.call('updateUser', { email, patch });
+  if (isServerMode()) {
+    const r = await api.call('updateUser', { email, patch });
+    if (patch.access?.settings === false && r.access?.settings !== false) throw new Error(OLD_SERVER);   // โค้ดเก่าไม่รู้จักสิทธิ์นี้
+    return r;
+  }
   const u = db.get('users', email), nu = { ...u, ...patch };
-  if (patch.access) { const a = acc.normalize({ ...patch.access, role: nu.role }); nu.hide = a.hide; nu.personal = a.personal; nu.floors = a.floors; delete nu.access; }
+  if (patch.access) { const a = acc.normalize({ ...patch.access, role: nu.role }); nu.hide = a.hide; nu.personal = a.personal; nu.floors = a.floors; if (nu.role === 'manager') nu.settings = a.settings; delete nu.access; }
   await db.put('users', nu, { silent: true });
   await sec.log('แก้ไขผู้ใช้', email, [patch.role && `ระดับ ${u.role} → ${patch.role}`, patch.active !== undefined && (patch.active ? 'เปิดบัญชี' : 'ปิดบัญชี'), patch.access && 'สิทธิ์การมองเห็น ' + accessText(accessOf(nu))].filter(Boolean).join(', '));
 }
+const OLD_SERVER = 'ต้องอัปเดตโค้ด Apps Script (Auth.gs, Code.gs, Store.gs) แล้ว Deploy เวอร์ชันใหม่ก่อน จึงใช้คำสั่งนี้ได้';
+// ลบบัญชีที่ปิดใช้งานแล้ว (ประวัติการใช้งานยังอยู่ · เพิ่มอีเมลเดิมกลับมาใหม่ได้)
+export async function deleteUser(email) {
+  guard();
+  if (email === session.email) throw new Error('ไม่สามารถลบบัญชีของตัวเองได้');
+  if (isServerMode()) {
+    try { return await api.call('deleteUser', { email }); }
+    catch (e) { throw /ไม่รู้จักคำสั่ง/.test(e.message) ? new Error(OLD_SERVER) : e; }
+  }
+  const u = db.get('users', email); if (!u) throw new Error('ไม่พบผู้ใช้');
+  if (u.active !== false) throw new Error('ต้องปิดบัญชีก่อนจึงจะลบได้');
+  await db.hardRemove('users', email);
+  await sec.log('ลบผู้ใช้', email, 'ระดับ ' + u.role);
+}
+export const sameEmail = (a, b) => norm(a) === norm(b);
 // ข้อความสรุปสิทธิ์ (ใช้ในประวัติการใช้งานและตารางผู้ใช้)
-export const accessText = a => a.role === 'admin' ? 'เห็นทั้งหมด' : [a.floors.length ? 'เฉพาะชั้น/โซน ' + a.floors.join(',') : 'ทุกชั้น/โซน', a.personal ? '' : 'ไม่เห็นข้อมูลส่วนบุคคล', a.hide.length ? 'ซ่อน ' + a.hide.length + ' เมนู' : ''].filter(Boolean).join(' · ');
+export const accessText = a => a.role === 'admin' ? 'เห็นทั้งหมด' : [a.floors.length ? 'เฉพาะชั้น/โซน ' + a.floors.join(',') : 'ทุกชั้น/โซน', a.personal ? '' : 'ไม่เห็นข้อมูลส่วนบุคคล', a.hide.length ? 'ซ่อน ' + a.hide.length + ' เมนู' : '', a.role === 'manager' && a.settings === false ? 'ใช้เมนูตั้งค่าไม่ได้' : ''].filter(Boolean).join(' · ');
 export async function resetPassword(email) {
   guard();
   if (isServerMode()) return (await api.call('resetPassword', { email })).tempPassword;

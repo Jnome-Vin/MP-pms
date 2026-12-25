@@ -1,5 +1,6 @@
 // สิทธิ์การมองเห็นของผู้ใช้ 1 คนใน 1 โครงการ ("access profile") — รูปแบบเดียวกันทั้งแอป, backend และศูนย์รวม login ในอนาคต
-//   { role, hide: [รหัสเมนูที่ซ่อน], personal: เห็นข้อมูลส่วนบุคคลของผู้เช่าหรือไม่, floors: [ชั้น/โซนที่รับผิดชอบ] (ว่าง = ทุกชั้น) }
+//   { role, hide: [รหัสเมนูที่ซ่อน], personal: เห็นข้อมูลส่วนบุคคลของผู้เช่าหรือไม่, floors: [ชั้น/โซนที่รับผิดชอบ] (ว่าง = ทุกชั้น),
+//     settings: ใช้เมนูตั้งค่าได้ (Administrator เปิด/ปิดให้ Manager รายคน · ไม่เคยตั้ง = เปิด · Operator/Viewer ใช้ไม่ได้เสมอ) }
 // ตอนนี้ profile มาจากบัญชีผู้ใช้ของโครงการ · เมื่อมีศูนย์รวม profile เดียวกันนี้จะมากับ "ตั๋ว" จากศูนย์รวม (ดู HUB-DESIGN.md)
 // กติกาในไฟล์นี้ต้องตรงกับ backend/Store.gs (inScope_, stripPersonal_, keepPersonal_) — server เป็นผู้บังคับจริง แอปกรองซ้ำเพื่อให้หน้าจอตรงกัน
 // ไฟล์นี้ไม่ import ไฟล์อื่น (db.js และ auth.js เป็นฝ่ายเรียกใช้)
@@ -9,14 +10,15 @@ export const ROLE_IDS = ['admin', 'manager', 'operator', 'viewer'];
 export const HIDEABLE = ['dashboard', 'floorplan', 'parking', 'billing', 'tenants', 'reports'];
 // ข้อมูลส่วนบุคคลของผู้เช่า — ผู้ที่ไม่มีสิทธิ์จะไม่ได้รับค่าเหล่านี้เลย
 export const PERSONAL_FIELDS = ['idNo', 'idPhoto', 'birthDate', 'address'];
-const FULL = Object.freeze({ role: 'admin', hide: [], personal: true, floors: [] });
+const FULL = Object.freeze({ role: 'admin', hide: [], personal: true, floors: [], settings: true });
 
 export function normalize(a) {
   const role = ROLE_IDS.includes(a?.role) ? a.role : 'operator';
   if (role === 'admin') return { ...FULL, hide: [], floors: [] };   // Administrator เห็นทุกอย่างเสมอ
   const list = v => (Array.isArray(v) ? v : []);
   return { role, hide: list(a.hide).map(String).filter(x => HIDEABLE.includes(x)), personal: a.personal !== false,
-    floors: [...new Set(list(a.floors).map(Number).filter(n => n >= 1))].sort((x, y) => x - y) };
+    floors: [...new Set(list(a.floors).map(Number).filter(n => n >= 1))].sort((x, y) => x - y),
+    settings: role === 'manager' && a.settings !== false };
 }
 
 let cur = FULL;
