@@ -473,7 +473,7 @@ async function openContractWH(tIn = {}, done) {
           ${f('contractNo', 'เลขที่สัญญา', 'f-blue', 'placeholder="เช่น RAD-MPI69-01 / RAD-MPII69-01"')}${f('date', 'วันที่ทำสัญญา', 'f-blue', 'type="date"')}
           <div><label class="l">คลัง</label>${isNew ? `<select class="f-red" id="c-room">${vacant.map(r => `<option ${r.id === C.room ? 'selected' : ''}>${r.id}</option>`).join('')}</select>` : `<input class="f-red" value="${esc(C.room)}" disabled>`}</div>
           ${f('area', 'เนื้อที่ (ตารางเมตร)', 'f-red', num)}
-          <div class="full"><label class="l">คลังร่วมในสัญญาเดียวกัน <span class="note">(ไม่บังคับ · บิลรวมใบเดียว · มิเตอร์น้ำ/ไฟแยกตามคลัง)</span></label><div class="chips" id="c-extra"></div><div class="auto" id="c-extran"></div></div>
+          <div class="full"><label class="l">คลังร่วมในสัญญาเดียวกัน <span class="note">(ไม่บังคับ · บิลรวมใบเดียว · มิเตอร์น้ำ/ไฟแยกตามคลัง)</span></label><div class="chips" id="c-extra"></div><div class="auto" id="c-extran"></div><div id="c-merge"></div></div>
           ${f('start', 'วันเริ่มเช่า', 'f-red', 'type="date"')}${f('end', 'วันสิ้นสุดสัญญา', 'f-red', 'type="date"')}
           <div>${f('rent', 'ค่าเช่า/เดือน (บาท)', 'f-red', num).slice(5, -6)}<div class="auto" id="c-words"></div></div>
           ${f('dueDay', 'ชำระภายในวันที่ (ของทุกเดือน)', 'f-red', 'inputmode="numeric"')}
@@ -629,14 +629,46 @@ async function openContractWH(tIn = {}, done) {
     q('#c-title').innerHTML = title(); q('#c-line').title = M.lineLinkOf(C.room) ? '' : `คลัง ${C.room} ยังไม่ผูก LINE OA`; calc();
   });
   // ---- คลังร่วม: เลือกได้เฉพาะคลังในเฟส/โซนเดียวกันที่ว่าง หรือเป็นคลังร่วมของสัญญานี้อยู่แล้ว ----
+  // คลังที่ผู้เช่ารายเดียวกันเช่าอยู่ แต่บันทึกแยกสัญญา → รวมเข้าสัญญานี้ได้ (คืนระเบียนผู้เช่าของคลังนั้น)
+  const nm = s => String(s || '').replace(/\s+/g, '');
+  const mergeOf = id => { if (isNew) return null; const o = M.tenantOf(id);
+    return o && o.id !== t.id && o.room === id && !(o.extraRooms || []).length && nm(o.name) && nm(o.name) === nm(t.name) ? o : null; };
+  const merging = () => C.extraRooms.map(mergeOf).filter(Boolean);
+  // เลขมิเตอร์เริ่มต้นของคลังที่รวมเข้ามา: บิลล่าสุดที่ออกแล้ว → เลขในสัญญาเดิม → เลขเดิมในบิลร่าง
+  const mergeStart = (id, k) => { const o = mergeOf(id); if (!o) return '';
+    const bs = db.all('bills').filter(b => b.room === id).sort((a, b) => b.period.localeCompare(a.period)), last = bs.find(b => b.status !== 'draft');
+    const has = v => v != null && v !== ''; const l = [last?.[k + 'Cur'], o.contract?.[k === 'w' ? 'meterW' : 'meterE'], bs[0]?.[k + 'Prev']].find(has);
+    return l == null ? '' : String(l); };
+  const MONEY = ['rent', 'penalty', 'deposit', 'clean', 'keyDep'];
+  let mPick = '', mBase = null;   // ยอดเงินหลังรวม: '' = ยังไม่เลือก · keep = ยอดเดิมรวมทุกคลังแล้ว · sum = บวกยอดของคลังที่รวมเข้ามา
+  const setPick = p => {
+    if (mBase) for (const k of MONEY) if (mPick === 'sum' || p === 'sum') setVal(k, mBase[k]);
+    if (p === 'sum') for (const k of MONEY) setVal(k, String((Number(mBase[k]) || 0) + merging().reduce((a, o) => a + (Number(k === 'rent' ? o.rent : o.contract?.[k]) || 0), 0)));
+    mPick = p; paintMerge(); calc();
+  };
+  const paintMerge = () => {
+    const l = merging(), el = q('#c-merge'); if (!l.length) { el.innerHTML = ''; return; }
+    const n = v => (Number(v) || 0).toLocaleString('en-US'), B = mBase || C, dep = c => ['deposit', 'clean', 'keyDep'].reduce((a, k) => a + (Number(c?.[k]) || 0), 0);
+    const ids = [C.room, ...l.map(o => o.room)], sum = (Number(B.rent) || 0) + l.reduce((a, o) => a + (Number(o.rent) || 0), 0), sumD = dep(B) + l.reduce((a, o) => a + dep(o.contract), 0);
+    const diff = l.some(o => String(o.wRate ?? '') !== String(C.wRate ?? '') || String(o.eRate ?? '') !== String(C.eRate ?? ''));
+    el.innerHTML = `<div class="wh-back" style="margin-top:8px"><b>🔗 รวมสัญญาคลัง ${esc(M.roomsText(ids))} เป็นสัญญาเดียว</b>
+      <div style="margin:4px 0">คลัง ${esc(C.room)} (เลขที่ ${esc(C.contractNo || '-')}): ค่าเช่า ${n(B.rent)} · ประกัน ${n(dep(B))}</div>
+      ${l.map(o => `<div style="margin:4px 0">คลัง ${esc(o.room)} (เลขที่ ${esc(o.contract?.contractNo || '-')}): ค่าเช่า ${n(o.rent)} · ประกัน ${n(dep(o.contract))}</div>`).join('')}
+      <div style="margin:8px 0 4px"><b>ยอดของสัญญาที่รวมแล้วเป็นแบบไหน? *</b></div>
+      <label style="display:block;margin:4px 0"><input type="radio" style="width:auto;margin:0 6px 0 0;display:inline-block" name="c-mp" value="keep" ${mPick === 'keep' ? 'checked' : ''}> ยอดของคลัง ${esc(C.room)} รวมทุกคลังแล้ว — ค่าเช่า <b>${n(B.rent)}</b> · ประกัน ${n(dep(B))}</label>
+      <label style="display:block;margin:4px 0"><input type="radio" style="width:auto;margin:0 6px 0 0;display:inline-block" name="c-mp" value="sum" ${mPick === 'sum' ? 'checked' : ''}> ต้องบวกกัน — ค่าเช่า <b>${n(sum)}</b> · ประกัน ${n(sumD)}</label>
+      <div class="note">${diff ? '⚠️ อัตราค่าน้ำ/ไฟของ 2 สัญญาไม่เท่ากัน หลังรวมจะใช้อัตราของสัญญานี้<br>' : ''}กดบันทึกแล้วจะออกบิลรวมใบเดียวที่คลัง ${esc(C.room)} · เลขมิเตอร์ที่จดไว้ย้ายมาด้วย · เอกสารของสัญญาเดิมดูได้ที่ ผู้เช่า → ย้ายออกแล้ว</div></div>`;
+    el.querySelectorAll('[name="c-mp"]').forEach(r => r.onchange = () => { dirty = true; setPick(r.value); });
+  };
   const extraOpts = () => { const fl = Number(db.get('rooms', C.room)?.floor) || 1;
-    return M.rooms().filter(r => r.id !== C.room && (Number(r.floor) || 1) === fl && (!M.tenantOf(r.id) || M.tenantOf(r.id).id === t.id)).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })); };
+    return M.rooms().filter(r => r.id !== C.room && (Number(r.floor) || 1) === fl && (!M.tenantOf(r.id) || M.tenantOf(r.id).id === t.id || mergeOf(r.id))).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })); };
   const areaOf = id => Number(db.get('rooms', id)?.area) || 0;
   const paintExtra = () => {
     C.extraRooms = C.extraRooms.filter(id => id !== C.room);
     q('#c-extra').innerHTML = extraOpts().map(r => { const on = C.extraRooms.includes(r.id);
-      return `<button type="button" class="chip" data-xr="${esc(r.id)}" style="${on ? 'background:#fee2e2;border-color:#dc2626;font-weight:700' : ''}">${on ? '✓ ' : ''}${esc(r.id)}${areaOf(r.id) ? ` <small class="note">${areaOf(r.id)}</small>` : ''}</button>`; }).join('') || '<span class="note">ไม่มีคลังว่างในเฟสเดียวกัน</span>';
+      return `<button type="button" class="chip" data-xr="${esc(r.id)}" style="${on ? 'background:#fee2e2;border-color:#dc2626;font-weight:700' : mergeOf(r.id) ? 'background:#fef3c7;border-color:#d97706' : ''}" ${mergeOf(r.id) ? 'title="ผู้เช่ารายเดียวกัน แต่แยกสัญญาอยู่ — กดเพื่อรวมเป็นสัญญาเดียว"' : ''}>${on ? '✓ ' : mergeOf(r.id) ? '🔗 ' : ''}${esc(r.id)}${areaOf(r.id) ? ` <small class="note">${areaOf(r.id)}</small>` : ''}</button>`; }).join('') || '<span class="note">ไม่มีคลังว่างในเฟสเดียวกัน</span>';
     q('#c-extran').textContent = C.extraRooms.length ? `สัญญานี้ ${1 + C.extraRooms.length} คลัง: ${K.whRooms(C)} · มิเตอร์น้ำ/ไฟ ${1 + C.extraRooms.length} มาตร ชื่อตามเลขคลัง` : '';
+    paintMerge();
   };
   // เลือก/ยกเลิกคลังร่วม → เนื้อที่ = รวมทุกคลัง · มิเตอร์ = 1 มาตรต่อคลัง ชื่อตามเลขคลัง (เลขเริ่มต้นที่กรอกไว้คงอยู่ตามชื่อ)
   const applyExtra = () => {
@@ -645,7 +677,7 @@ async function openContractWH(tIn = {}, done) {
     for (const k of ['w', 'e']) {
       const byName = Object.fromEntries(K.meterList(C, k).map(m => [m.name, m.start]));
       C[k === 'w' ? 'nW' : 'nE'] = n;
-      if (n > 1) { C[k + 'Names'] = ids.slice(0, n); C[k + 'Starts'] = ids.slice(0, n).map((id, i) => i === 0 ? '' : (byName[id] ?? '')); }
+      if (n > 1) { C[k + 'Names'] = ids.slice(0, n); C[k + 'Starts'] = ids.slice(0, n).map((id, i) => i === 0 ? '' : (byName[id] || mergeStart(id, k))); }
       else { C[k + 'Names'] = []; C[k + 'Starts'] = []; }
     }
     meterRows('w'); meterRows('e'); paintElec(); paintExtra(); q('#c-title').innerHTML = title(); calc();
@@ -654,6 +686,11 @@ async function openContractWH(tIn = {}, done) {
     const b = e.target.closest('[data-xr]'); if (!b) return;
     const id = b.dataset.xr;
     if (!C.extraRooms.includes(id) && C.extraRooms.length >= 5) return toast('รวมได้สูงสุด 6 คลังต่อสัญญา');
+    if (mergeOf(id)) {   // เปลี่ยนรายการคลังที่จะรวม → คืนยอดเงินเดิมแล้วให้เลือกใหม่
+      if (mPick === 'sum') for (const k of MONEY) setVal(k, mBase[k]);
+      if (!merging().length) mBase = Object.fromEntries(MONEY.map(k => [k, C[k]]));
+      mPick = '';
+    }
     C.extraRooms = C.extraRooms.includes(id) ? C.extraRooms.filter(x => x !== id) : [...C.extraRooms, id];
     dirty = true; applyExtra();
   });
@@ -661,8 +698,19 @@ async function openContractWH(tIn = {}, done) {
   const save = async () => {
     if (!String(C.tenantName).trim()) { q('#c-err').textContent = 'กรุณากรอกชื่อผู้เช่า'; inp('tenantName').focus(); return false; }
     if (isNew && M.tenantOf(C.room)) { q('#c-err').textContent = `คลัง ${C.room} มีผู้เช่าแล้ว กรุณาเลือกคลังอื่น`; return false; }
-    const taken = C.extraRooms.find(id => M.tenantOf(id) && M.tenantOf(id).id !== t.id);
+    const taken = C.extraRooms.find(id => M.tenantOf(id) && M.tenantOf(id).id !== t.id && !mergeOf(id));
     if (taken) { q('#c-err').textContent = `คลัง ${taken} มีผู้เช่าอื่นแล้ว กรุณายกเลิกคลังนี้`; return false; }
+    const mg = merging();
+    if (mg.length) {
+      const stop = s => { q('#c-err').textContent = s; q('#c-merge').scrollIntoView({ block: 'center' }); return false; };
+      if (!mPick) return stop('กรุณาเลือกว่ายอดค่าเช่าและเงินประกันรวมทุกคลังแล้ว หรือต้องบวกกัน');
+      if (mg.some(o => !!o.selfElec !== !!C.selfElec)) return stop('คลังที่จะรวมตั้งค่า "ขอไฟฟ้าเอง" ไม่เหมือนกัน กรุณาแก้ให้ตรงกันก่อนรวม');
+      const now = new Date().toLocaleDateString('sv').slice(0, 7);
+      const ob = mg.flatMap(o => db.all('bills').filter(b => b.room === o.room && b.status !== 'draft' && b.period >= now && (db.get('bills', M.billId(b.period, C.room))?.status || 'draft') === 'draft'))[0];
+      if (ob) return stop(`คลัง ${ob.room} ออกใบแจ้งหนี้งวด ${ob.period} ไปแล้ว — ออกใบแจ้งหนี้ของคลัง ${C.room} งวดเดียวกันก่อน แล้วค่อยรวมสัญญา`);
+    }
+    // คลังที่เคยรวมไว้แล้วถูกเอาออก → คืนสัญญาเดิมของคลังนั้น
+    const back = (db.get('tenants', t.id)?.extraRooms || []).filter(id => !C.extraRooms.includes(id)).map(id => db.all('tenants').find(o => !o.active && o.room === id && o.mergedInto === t.id)).filter(Boolean);
     if (!C.legacy && C.tenantType !== 'person' && certTooOld(C)) { q('#c-err').textContent = 'หนังสือรับรองบริษัทออกเกิน 6 เดือนก่อนวันทำสัญญา — ขอฉบับใหม่จากผู้เช่า'; inp('certDate')?.focus(); return false; }
     if (C.proxy && !String(C.proxyName || '').trim()) { q('#c-err').textContent = 'กรุณากรอกชื่อผู้รับมอบอำนาจ'; inp('proxyName')?.focus(); return false; }
     if (wasSelf && !C.selfElec) {   // รับโอนมิเตอร์ไฟคืน: ต้องมีวันที่และเลขมิเตอร์ครบทุกตัว
@@ -690,7 +738,11 @@ async function openContractWH(tIn = {}, done) {
       await db.putPhoto({ id: d.id, dataUrl: url, name: `${rec.room}-${C.tenantName.trim()}-${LBL[d.tag] || 'เอกสาร'}-${n}.jpg`, tenantId: rec.id, createdAt: new Date().toISOString() });
       await db.queue({ kind: 'photo', photoId: d.id, folder: 'contract' }); docCache[d.id] = url; delete newDocs[d.id];
     }
+    for (const o of mg) await db.put('tenants', { ...o, active: false, mergedInto: t.id, moveOut: new Date().toLocaleDateString('sv'), moveOutAt: new Date().toISOString() });
     await db.put('tenants', rec); t = rec; wasSelf = !!C.selfElec;
+    for (const o of back) { const { mergedInto: _m, moveOut: _d, moveOutAt: _a, ...rest } = o; await db.put('tenants', { ...rest, active: true }); }
+    if (mg.length || back.length) { mPick = ''; mBase = null; paintExtra(); q('#c-title').innerHTML = title(); }
+    if (back.length) toast(`แยกคลัง ${M.roomsText(back.map(o => o.room))} กลับเป็นสัญญาเดิมแล้ว — กรุณาตรวจค่าเช่าและเงินประกันของสัญญานี้`, 6000);
     if (isNew) { isNew = false; q('#c-title').innerHTML = title(); const s = q('#c-room'); if (s) s.disabled = true; toast(`บันทึกผู้เช่าคลัง ${M.roomsText(M.roomsOfTenant(rec))} แล้ว`); }
     q('#c-err').textContent = ''; dirty = false; return true;
   };

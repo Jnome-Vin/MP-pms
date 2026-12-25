@@ -350,7 +350,7 @@ export async function cancelMoveOut(t, done) {
   const busy = M.roomsOfTenant(t).find(id => M.tenantOf(id));
   if (busy) return toast(`ห้อง ${busy} มีผู้เช่าใหม่แล้ว ยกเลิกไม่ได้`);
   if (!await confirmBox(`ยกเลิกการย้ายออกของ ${t.name} ห้อง ${t.room}? ผู้เช่าจะกลับมาเป็นผู้เช่าปัจจุบัน`, 'ยกเลิกการย้ายออก')) return;
-  const { moveOut: _a, moveOutAt: _b, moveOutMeter: _c, moveOutDoc: _d, moveOutSlots, ...rest } = t;
+  const { mergedInto: _m, moveOut: _a, moveOutAt: _b, moveOutMeter: _c, moveOutDoc: _d, moveOutSlots, ...rest } = t;
   await db.put('tenants', { ...rest, active: true });
   const back = [];
   for (const s of moveOutSlots || []) { const cur = db.get('slots', s.id); if (cur && !cur.room) { await db.put('slots', { ...cur, room: t.room, plate: s.plate, vehicle: s.vehicle }); back.push(s.id); } }
@@ -410,7 +410,7 @@ export default {
     ${list.map(t => { const r = db.get('rooms', t.room);
       const miss = M.missingText(t);
       return `<tr class="click" data-t="${t.id}"><td><b>${esc(M.roomsText(M.roomsOfTenant(t), '+'))}</b></td><td>${esc(t.name)}${t.occupants?.length ? ` <span class="note">+${t.occupants.length}</span>` : ''}${miss ? ` <span class="pill warn" title="${esc(miss)}">⚠️ ${esc(miss)}</span>` : ''}</td><td>${esc(t.phone)}</td>
-      <td>${thDate(t.since)}${filter === 'old' ? ' – ' + thDate(t.moveOut) : ''}</td>
+      <td>${thDate(t.since)}${filter === 'old' ? ' – ' + thDate(t.moveOut) + (t.mergedInto ? ` <span class="pill idle">รวมเข้าสัญญาคลัง ${esc(db.get('tenants', t.mergedInto)?.room || '')}</span>` : '') : ''}</td>
       <td class="n">${fmt0(t.rent ?? r?.rent)}</td><td class="n">${t.deposit ? fmt0(t.deposit) : '-'}</td><td class="n">${t.fridge ? fmt0(t.fridge) : '-'}</td><td class="n">${t.parkingFee ? fmt0(t.parkingFee) : '-'}</td>
       <td>${t.active ? M.slotsOf(t.room).map(s => s.id).join(', ') : ''}</td><td>${t.idPhoto ? '✅' : (t.idNo ? '<span class="pill warn">มีเลข ไม่มีรูป</span>' : '<span class="pill bad">ไม่มี</span>')}</td>
       <td>${t.active && M.lineLinkOf(t.room) ? '✅' : '-'}</td><td class="note" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${esc(t.note || '')}</td></tr>`; }).join('') || '<tr><td colspan="12" class="empty">ไม่พบข้อมูล</td></tr>'}

@@ -25,19 +25,20 @@ const isCommon = room => ['office', 'laundry'].includes(db.get('rooms', room)?.k
 // บิลของห้องในเดือนที่เลือก (ถ้ายังไม่มีให้สร้างร่างในหน่วยความจำ)
 function billFor(r) {
   const ex = db.get('bills', M.billId(period, r.id));
-  if (ex) return ex;
+  if (ex) return M.syncDraft(ex);   // ฉบับร่าง: ใช้ข้อมูลตามสัญญาล่าสุด
   const t = M.tenantOf(r.id), pm = M.prevMeters(r.id, period), rt = M.roomRates(r, t);   // อัตราน้ำ/ไฟตามสัญญาผู้เช่า
   const lastName = db.all('bills').filter(b => b.room === r.id).sort((a, b) => b.period.localeCompare(a.period))[0]?.tenantName;
   const ms = M.meterSetup(t, r.id, period);   // มิเตอร์เพิ่ม · ไฟฟ้าเอง · อัตราตามสัญญาเช่าคลัง
-  return { id: M.billId(period, r.id), period, room: r.id, tenantId: t?.id || '', tenantName: t?.name || lastName || r.label || '', lang: t?.lang || 'th',
+  return M.syncDraft({ id: M.billId(period, r.id), period, room: r.id, tenantId: t?.id || '', tenantName: t?.name || lastName || r.label || '', lang: t?.lang || 'th',
     rent: t ? Number(t.rent ?? r.rent) || 0 : (r.kind === 'room' ? 0 : Number(r.rent) || 0),
     wPrev: ms.wPrev !== undefined ? ms.wPrev : pm.w, wCur: null, wRate: rt.water, ePrev: ms.selfE ? null : ms.ePrev !== undefined ? ms.ePrev : pm.e, eCur: null, eRate: rt.elec,
     ...(ms.selfE ? { selfE: true } : {}), ...(ms.mx.length ? { mx: ms.mx, mxSep: true } : {}), ...(ms.tier ? { tier: ms.tier, wAdd: true } : {}),
     ...(t?.extraRooms?.length ? { rooms: M.roomsOfTenant(t) } : {}),   // สัญญาหลายคลัง: บิลรวมใบเดียว
-    fridge: Number(t?.fridge) || 0, parking: Number(t?.parkingFee) || 0, items: [], payments: [], status: 'draft', _new: true };
+    fridge: Number(t?.fridge) || 0, parking: Number(t?.parkingFee) || 0, items: [], payments: [], status: 'draft', _new: true });
 }
 // คลังร่วมในสัญญาเดียวกัน: ไม่มีบิลแยก (มิเตอร์อยู่ในบิลของคลังหลักเป็นมิเตอร์เพิ่ม) — ยกเว้นมีบิลเดิมของเดือนนั้นอยู่แล้ว
-const rowsFor = () => M.rooms().filter(r => db.get('bills', M.billId(period, r.id)) || (!M.isJoinedRoom(r.id) && (r.kind !== 'room' || M.tenantOf(r.id)))).map(billFor);
+const hasBill = r => { const b = db.get('bills', M.billId(period, r.id)); return !!b && !M.absorbedDraft(b); };
+const rowsFor = () => M.rooms().filter(r => hasBill(r) || (!M.isJoinedRoom(r.id) && (r.kind !== 'room' || M.tenantOf(r.id)))).map(billFor);
 
 function prevUnits(room) {
   const b = db.all('bills').filter(x => x.room === room && x.period < period).sort((a, c) => c.period.localeCompare(a.period))[0];
@@ -55,6 +56,7 @@ async function save(b) {
 
 async function issue(b) {
   if (b.status !== 'draft') return b;
+  b = M.syncDraft(b);
   return save({ ...b, status: 'issued', issuedAt: new Date().toISOString(), dueDate: M.dueDate(b.period), invoiceNo: b.invoiceNo || M.nextInvoiceNo(b.period) });
 }
 

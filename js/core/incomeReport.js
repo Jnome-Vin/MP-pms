@@ -20,12 +20,13 @@ const TAG = { paid: ['paid', 'check', 'ชำระแล้ว'], due: ['due', 
 // ---------- ข้อมูล ----------
 // ห้องที่ควรมีบิลในเดือนนั้น: ห้องที่มีผู้เช่า + ห้องชนิดพิเศษ + ห้องที่มีบิลอยู่แล้ว (เหมือนหน้าออกบิล)
 export function incomeData(period) {
-  const expected = M.rooms().filter(r => db.get('bills', M.billId(period, r.id)) || (!M.isJoinedRoom(r.id) && (r.kind !== 'room' || M.tenantOf(r.id))));
+  const billOf = r => { const b = M.syncDraft(db.get('bills', M.billId(period, r.id))); return M.absorbedDraft(b) ? null : b; };
+  const expected = M.rooms().filter(r => billOf(r) || (!M.isJoinedRoom(r.id) && (r.kind !== 'room' || M.tenantOf(r.id))));
   const issued = M.billsOf(period).filter(b => b.status !== 'draft');
   const rows = [], internal = [], unbilled = [];
   let metered = 0;
   for (const r of expected) {
-    const b = db.get('bills', M.billId(period, r.id));
+    const b = billOf(r);
     if (b && (b.status !== 'draft' || M.calcBill(b).ready)) metered++;
     if (!b || b.status === 'draft') unbilled.push({ room: r.id, tenantName: b?.tenantName || M.tenantOf(r.id)?.name || r.label || '', metered: !!b && M.calcBill(b).ready });
   }
@@ -201,7 +202,7 @@ function tailHtml(d) {
 <td>${n0(t.rent)}</td><td class="cw cu">${n0(t.wu)}</td><td class="cw">${n0(t.water)}</td><td class="ce cu">${n0(t.eu)}</td><td class="ce">${n0(t.elec)}</td>
 <td>${n0(t.phone)}</td><td>${n0(t.other)}</td><td class="ir-grand ct">${n0(t.total)}</td><td style="color:var(--ok)">${n0(t.paid)}</td><td colspan="2"></td></tr></tfoot>`;
   const mu = s => ` <span class="mu">${s}</span>`;
-  const cats = [['ค่าเช่าห้อง', 'home', 'rent', t.rent], ['ค่าน้ำประปา' + mu(`(${n0(t.wu)} หน่วย)`), 'drop', 'water', t.water], ['ค่าไฟฟ้า' + mu(`(${n0(t.eu)} หน่วย)`), 'zap', 'elec', t.elec],
+  const cats = [['ค่าเช่าคลัง/อาคารพาณิชย์', 'home', 'rent', t.rent], ['ค่าน้ำประปา' + mu(`(${n0(t.wu)} หน่วย)`), 'drop', 'water', t.water], ['ค่าไฟฟ้า' + mu(`(${n0(t.eu)} หน่วย)`), 'zap', 'elec', t.elec],
     ['ค่าโทรศัพท์', 'phone', 'phone', t.phone], ['อื่นๆ (ตู้เย็น ที่จอดรถ ฯลฯ)', 'box', 'other', t.other]];
   const sum = t.paid + d.outstanding, paidPct = sum ? t.paid / sum * 100 : 0;
   const notes = [];
