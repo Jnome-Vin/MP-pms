@@ -20,7 +20,10 @@ const PERMS = {
 };
 let session = null;
 export const current = () => session;
-export const can = perm => !!session && (PERMS[perm] ? PERMS[perm].includes(session.role) : true) && (perm !== 'settings.view' || acc.current().settings);
+export const can = perm => !!session && (PERMS[perm] ? PERMS[perm].includes(session.role) : true) && (perm !== 'settings.view' || acc.current().settings.length > 0);
+// ส่วนของเมนูตั้งค่าที่ผู้ใช้คนนี้ใช้ได้ (Administrator = ทุกส่วน)
+export const canSetting = part => !!session && acc.current().settings.includes(part);
+export const { SETTINGS_PARTS, settingsOf } = acc;
 
 // ---------- hash (ต้องเหมือน backend/Auth.gs) ----------
 async function sha256hex(s) {
@@ -197,11 +200,12 @@ export async function updateUser(email, patch) {
   if (email === session.email && (patch.role && patch.role !== 'admin' || patch.active === false)) throw new Error('ไม่สามารถลดสิทธิ์หรือปิดบัญชีของตัวเองได้');
   if (isServerMode()) {
     const r = await api.call('updateUser', { email, patch });
-    if (patch.access?.settings === false && r.access?.settings !== false) throw new Error(OLD_SERVER);   // โค้ดเก่าไม่รู้จักสิทธิ์นี้
+    const sv = r.access?.settings;
+    if (patch.access?.settings === false && !(sv === false || (Array.isArray(sv) && !sv.length))) throw new Error(OLD_SERVER);   // โค้ดเก่าไม่รู้จักสิทธิ์นี้
     return r;
   }
   const u = db.get('users', email), nu = { ...u, ...patch };
-  if (patch.access) { const a = acc.normalize({ ...patch.access, role: nu.role }); nu.hide = a.hide; nu.personal = a.personal; nu.floors = a.floors; if (nu.role === 'manager') nu.settings = a.settings; delete nu.access; }
+  if (patch.access) { const a = acc.normalize({ ...patch.access, role: nu.role }); nu.hide = a.hide; nu.personal = a.personal; nu.floors = a.floors; if (nu.role === 'manager' && patch.access.settings !== undefined) nu.settings = a.settings; delete nu.access; }
   await db.put('users', nu, { silent: true });
   await sec.log('แก้ไขผู้ใช้', email, [patch.role && `ระดับ ${u.role} → ${patch.role}`, patch.active !== undefined && (patch.active ? 'เปิดบัญชี' : 'ปิดบัญชี'), patch.access && 'สิทธิ์การมองเห็น ' + accessText(accessOf(nu))].filter(Boolean).join(', '));
 }
@@ -221,7 +225,7 @@ export async function deleteUser(email) {
 }
 export const sameEmail = (a, b) => norm(a) === norm(b);
 // ข้อความสรุปสิทธิ์ (ใช้ในประวัติการใช้งานและตารางผู้ใช้)
-export const accessText = a => a.role === 'admin' ? 'เห็นทั้งหมด' : [a.floors.length ? 'เฉพาะชั้น/โซน ' + a.floors.join(',') : 'ทุกชั้น/โซน', a.personal ? '' : 'ไม่เห็นข้อมูลส่วนบุคคล', a.hide.length ? 'ซ่อน ' + a.hide.length + ' เมนู' : '', a.role === 'manager' && a.settings === false ? 'ใช้เมนูตั้งค่าไม่ได้' : ''].filter(Boolean).join(' · ');
+export const accessText = a => a.role === 'admin' ? 'เห็นทั้งหมด' : [a.floors.length ? 'เฉพาะชั้น/โซน ' + a.floors.join(',') : 'ทุกชั้น/โซน', a.personal ? '' : 'ไม่เห็นข้อมูลส่วนบุคคล', a.hide.length ? 'ซ่อน ' + a.hide.length + ' เมนู' : '', a.role === 'manager' && !settingsOf(a.role, a.settings).length ? 'ใช้เมนูตั้งค่าไม่ได้' : ''].filter(Boolean).join(' · ');
 export async function resetPassword(email) {
   guard();
   if (isServerMode()) return (await api.call('resetPassword', { email })).tempPassword;

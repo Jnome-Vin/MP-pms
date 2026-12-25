@@ -78,13 +78,14 @@ export default {
   id: 'settings', title: 'ตั้งค่า', icon: '⚙️', perm: 'settings.view',
   async render(el, nav) {
     const rt = M.rates(), p = M.property(), admin = auth.can('rooms.manage'), sc = sec.cfg();
+    const roomsOk = admin || auth.canSetting('rooms');
     const auto = await sync.autoUpload();
     const links = db.all('lineLinks');
     const lineAdmin = auth.current()?.role === 'admin';   // server ให้แก้ข้อมูล LINE ได้เฉพาะ Administrator
     el.innerHTML = `
-    <div class="top"><h2>ตั้งค่า</h2><span class="note">เวอร์ชัน ${APP.version}</span></div>
+    <div class="top"><h2>ตั้งค่า</h2>${admin ? '<button class="btn" id="mgrParts">👤 เลือกส่วนที่ Manager ใช้ได้</button>' : ''}<span class="note">เวอร์ชัน ${APP.version}</span></div>
     <div class="grid2">
-      <div class="card"><b>อัตราค่าบริการ</b>
+      <div class="card" data-part="rates"><b>อัตราค่าบริการ</b>
         <form class="form" style="margin-top:12px">
           <label>ค่าน้ำ (บาท/หน่วย)</label><input id="water" type="number" step="0.5" value="${rt.water}">
           <label>ค่าไฟ (บาท/หน่วย)</label><input id="elec" type="number" step="0.5" value="${rt.elec}">
@@ -98,7 +99,7 @@ export default {
         <p class="note">มีผลกับบิลที่สร้างใหม่ · ${SITE.unit}ที่มีอัตราเฉพาะ หรือยกเว้นขั้นต่ำ ตั้งที่ "จัดการ${SITE.unit}"</p>
         <div class="form-acts"><button class="btn pri" id="saveRates">บันทึกอัตรา</button></div></div>
 
-      <div class="card"><b>ข้อมูลโครงการ (แสดงบนบิลและสัญญา)</b>
+      <div class="card" data-part="property"><b>ข้อมูลโครงการ (แสดงบนบิลและสัญญา)</b>
         <form class="form" style="margin-top:12px">
           <label>ชื่อโครงการ</label><input id="pname" value="${esc(p.name)}">
           <label>ชื่ออังกฤษ</label><input id="pnameen" value="${esc(p.nameEn)}">
@@ -117,7 +118,7 @@ export default {
         </form>
         <div class="form-acts"><button class="btn pri" id="saveProp">บันทึก</button></div></div>
 
-      <div class="card"><b>เชื่อม Google Sheets / Drive</b>
+      <div class="card" data-part="google"><b>เชื่อม Google Sheets / Drive</b>
         <p class="note">วาง URL ของ Web App ที่ได้จากการ Deploy Apps Script (ดูขั้นตอนใน docs/SETUP.md)</p>
         <div class="toolbar"><input class="input" id="apiurl" style="flex:1;min-width:220px" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(getApiUrl())}" ${admin ? '' : 'disabled'}>
           ${admin ? '<button class="btn" id="testApi">ทดสอบ</button><button class="btn pri" id="saveApi">บันทึก</button>' : ''}</div>
@@ -125,18 +126,18 @@ export default {
         <p class="note">ถ้าปิด ข้อมูลจะรอในเครื่องจนกว่าจะกด "☁️ อัปโหลด" ที่แถบด้านบน</p>
         ${admin ? '<div class="form-acts"><button class="btn" id="pushAll">อัปโหลดข้อมูลทั้งหมดในเครื่องขึ้น Google Sheet</button></div>' : ''}</div>
 
-      <div class="card"><b>LINE OA</b> <span class="pill ${links.length ? 'ok' : 'idle'}">ผูกแล้ว ${links.filter(l => l.active !== false).length} สัญญา</span>
+      <div class="card" data-part="line"><b>LINE OA</b> <span class="pill ${links.length ? 'ok' : 'idle'}">ผูกแล้ว ${links.filter(l => l.active !== false).length} สัญญา</span>
         <p class="note">ผู้เช่าเพิ่มเพื่อน LINE OA แล้วพิมพ์ <b>เลข${SITE.unit}-รหัส</b> เช่น <code>198-482913</code> ระบบจะผูกบัญชีกับสัญญาและตั้งชื่อเป็น "198-ชื่อผู้เช่า" (สัญญาที่เช่าหลาย${SITE.unit} ใช้รหัสเดียว) · Channel access token ตั้งใน Apps Script (Script properties) ไม่เก็บในแอป</p>
         ${links.some(l => l.active !== false) ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>${SITE.unit}</th><th>ชื่อในระบบ</th><th>ชื่อ LINE</th><th>ผูกเมื่อ</th>${lineAdmin ? '<th></th>' : ''}</tr></thead><tbody>
           ${links.filter(l => l.active !== false).sort((a, b) => String(a.room).localeCompare(String(b.room))).map(l => `<tr><td><b>${esc(l.room)}</b></td><td>${esc(l.displayName || '')}</td><td>${esc(l.lineName || '-')}</td>
             <td class="note">${l.linkedAt ? thDate(l.linkedAt) : '-'}</td>${lineAdmin ? `<td><button class="btn sm danger" data-unlink="${esc(l.id)}">ยกเลิกการผูก</button></td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
         <div class="form-acts"><button class="btn" id="codes">ดู/พิมพ์รหัสผูก LINE ของแต่ละสัญญา</button></div></div>
 
-      <div class="card"><b>จัดการ${SITE.unit}</b> ${admin ? '' : '<span class="pill idle">เฉพาะ Administrator</span>'}
-        <div class="chips" style="margin-top:10px">${M.rooms().map(r => `<button class="chip" data-room="${r.id}" ${admin ? '' : 'disabled'} title="กดเพื่อแก้ไข (พื้นที่ ค่าเช่า อัตราน้ำไฟ)">${r.id}${Number(r.area) ? ` <small class="note">${fmt0(r.area)} ตร.ม.</small>` : ''}</button>`).join('')}</div>
-        ${admin ? '<div class="form-acts"><button class="btn pri" id="addRoom">+ เพิ่ม${SITE.unit}</button></div>' : ''}</div>
+      <div class="card" data-part="rooms"><b>จัดการ${SITE.unit}</b> ${roomsOk ? '' : '<span class="pill idle">ยังไม่ได้รับสิทธิ์</span>'}
+        <div class="chips" style="margin-top:10px">${M.rooms().map(r => `<button class="chip" data-room="${r.id}" ${roomsOk ? '' : 'disabled'} title="กดเพื่อแก้ไข (พื้นที่ ค่าเช่า อัตราน้ำไฟ)">${r.id}${Number(r.area) ? ` <small class="note">${fmt0(r.area)} ตร.ม.</small>` : ''}</button>`).join('')}</div>
+        ${roomsOk ? '<div class="form-acts"><button class="btn pri" id="addRoom">+ เพิ่ม${SITE.unit}</button></div>' : ''}</div>
 
-      <div class="card"><b>🔐 ความปลอดภัย</b> ${admin ? '' : '<span class="pill idle">แก้ได้เฉพาะ Administrator</span>'}
+      <div class="card" data-part="security"><b>🔐 ความปลอดภัย</b> ${admin ? '' : '<span class="pill idle">แก้ได้เฉพาะ Administrator</span>'}
         <form class="form" style="margin-top:12px">
           <label>ล็อกหน้าจอเมื่อไม่ได้ใช้งาน</label><select id="sec-idle" ${admin ? '' : 'disabled'}>${[[0, 'ไม่ล็อก'], [5, '5 นาที'], [10, '10 นาที'], [15, '15 นาที'], [30, '30 นาที'], [60, '1 ชั่วโมง']].map(([v, l]) => `<option value="${v}" ${Number(sc.idleMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           ${isServerMode() ? '' : `<label>เตือนให้สำรองข้อมูลเมื่อเกิน</label><select id="sec-remind" ${admin ? '' : 'disabled'}>${[3, 7, 14, 30].map(v => `<option value="${v}" ${Number(sc.remindDays) === v ? 'selected' : ''}>${v} วัน</option>`).join('')}</select>`}
@@ -147,12 +148,13 @@ export default {
         <div id="secstat" class="note" style="line-height:1.8"></div>
         <div class="form-acts">${admin && isServerMode() ? '<button class="btn" id="bkNow">สำรองข้อมูลขึ้น Google Drive เดี๋ยวนี้</button>' : ''}${admin ? '<button class="btn pri" id="saveSec">บันทึก</button>' : ''}</div></div>
 
-      <div class="card"><b>สำรอง / นำเข้าข้อมูล</b>
+      <div class="card" data-part="backup"><b>สำรอง / นำเข้าข้อมูล</b>
         <p class="note">ไฟล์สำรองเป็น JSON (ไม่รวมรูปบัตร) — มีข้อมูลผู้เช่า ต้องเก็บในที่ปลอดภัยนอกเครื่องนี้ และห้ามอัปโหลดขึ้น GitHub<br><span id="bkinfo"></span></p>
         <div class="form-acts">${admin ? '<label class="btn" for="impf">นำเข้าข้อมูลจากไฟล์…</label><input id="impf" type="file" accept=".json,application/json" hidden>' : ''}
           <button class="btn" id="backup">ดาวน์โหลดไฟล์สำรอง</button></div></div>
     </div>`;
     const re = () => this.render(el, nav);
+    el.querySelector('#mgrParts')?.addEventListener('click', () => nav.go('users'));
     const $e = s => el.querySelector(s);
 
     $e('#saveRates').onclick = async () => { await db.put('settings', { ...rt, id: 'rates', water: num(el, 'water'), elec: num(el, 'elec'), parkingFee: num(el, 'pfee'), dueDay: num(el, 'due') || 5,
@@ -261,6 +263,8 @@ export default {
         box.innerHTML = `สำรองอัตโนมัติทุกคืน (Google Drive → MP-PMS (มีชัย พร็อพเพอร์ตี้) → สำรองข้อมูล เก็บ ${s.keepDays} วัน): ${s.backupOn ? '<span class="pill ok">เปิดอยู่</span>' : '<span class="pill bad">ยังไม่ได้เปิด</span> — เปิดที่ Google Sheet เมนู REA-PMS → 5) เปิดสำรองข้อมูลอัตโนมัติทุกคืน'}<br>สำรองครั้งล่าสุด: ${s.lastBackup ? thTime(s.lastBackup) : 'ยังไม่เคย'}`;
       } catch (x) { box.textContent = x.message; }
     };
+    // ซ่อนส่วนที่ Administrator ไม่ได้เปิดให้ (ทำหลังผูกปุ่มครบแล้ว)
+    el.querySelectorAll('[data-part]').forEach(c => { if (!auth.canSetting(c.dataset.part)) c.remove(); });
     showStat(false);
     $e('#bkNow')?.addEventListener('click', async e => {
       e.target.disabled = true; toast('กำลังสำรองข้อมูล…');
