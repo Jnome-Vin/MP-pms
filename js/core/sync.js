@@ -5,6 +5,7 @@ import * as db from './db.js';
 import * as api from './api.js';
 import * as M from './model.js';
 import * as docs from './docs.js';
+import * as auth from './auth.js';
 
 const state = { online: navigator.onLine, pending: 0, syncing: false, lastSync: null, error: '', needAuth: false };
 const subs = new Set();
@@ -51,6 +52,7 @@ export async function run() {
       await applyIncoming(r.changes || [], { serverWins: true });
       if (r.serverTime) await db.meta('lastSync', r.serverTime);
     }
+    if (!await db.meta('roomsOnServer')) await syncRooms();   // ทะเบียนหน่วยเช่า + รหัสผูก LINE ต้องอยู่บน server ครบ
     const entries = (await db.outbox()).sort((a, b) => a.seq - b.seq);
 
     // 1) รูปบัตรประชาชน → Google Drive
@@ -103,6 +105,39 @@ export async function run() {
   }
   // คิวที่เกิดขึ้นระหว่างซิงก์ (เช่นสถานะ LINE) ให้ส่งรอบถัดไป
   if (!state.error && state.pending && await autoUpload()) setTimeout(run, 1500);
+}
+
+// ทะเบียนหน่วยเช่าและรหัสผูก LINE: เทียบกับ server ทุกหน่วย (mp19)
+// หน่วยเช่าตั้งต้นสร้างในเครื่องแต่ละเครื่องและไม่เข้าคิวอัปโหลด → server ไม่รู้จัก รหัสผูก LINE ที่ Manager สร้างจึงถูกปฏิเสธ และแต่ละเครื่องได้รหัสไม่ตรงกัน
+//   server ยังไม่มีหน่วยเช่านั้น → Administrator ส่งขึ้นให้อัตโนมัติ
+//   server มีแล้ว → ใช้ของ server เป็นหลัก (รหัสตรงกันทุกเครื่อง) · ถ้า server ยังไม่มีรหัส ส่งรหัสที่เครื่องนี้เคยสร้าง (อาจแจกผู้เช่าไปแล้ว) ขึ้นไป
+// คืนค่า { missing: จำนวนที่ server ยังไม่มี, codes: Map(หน่วยเช่า → รหัสบน server) }
+export async function syncRooms() {
+  const r = await api.call('sync', { changes: [], since: '' });
+  const srv = new Map((r.changes || []).filter(c => c.col === 'rooms').map(c => [String(c.rec.id), c.rec]));
+  const role = auth.current()?.role, lead = role === 'admin' || role === 'manager';
+  const pending = new Set((await db.outbox()).filter(e => e.kind === 'put' && e.col === 'rooms').map(e => e.id));
+  const local = new Map(db.all('rooms', { withDeleted: true, raw: true }).map(o => [o.id, o]));
+  const take = [...srv.values()].filter(s => !local.has(String(s.id))), send = [], add = [];
+  let missing = 0;
+  for (const o of local.values()) {
+    const s = srv.get(o.id);
+    if (!s) { if (!o.deleted) missing++; if (role === 'admin' && !o.deleted && !pending.has(o.id)) add.push({ kind: 'put', col: 'rooms', id: o.id }); continue; }
+    if (pending.has(o.id)) continue;
+    if (!s.lineCode && o.lineCode && lead) send.push({ ...s, lineCode: o.lineCode });
+    else take.push(s);
+  }
+  if (take.length) await db.putMany('rooms', take);
+  for (const o of send) await db.put('rooms', o);
+  if (add.length) await db.queueMany(add);
+  if (!missing && !send.length && !pending.size) await db.meta('roomsOnServer', true);
+  return { missing, codes: new Map([...srv].filter(([, s]) => s.lineCode && !s.deleted).map(([id, s]) => [id, String(s.lineCode)])) };
+}
+// ซิงก์ให้เสร็จจริงก่อนทำงานต่อ (ถ้ามีรอบที่กำลังทำอยู่ ให้รอก่อน)
+export async function flush() {
+  for (let i = 0; state.syncing && i < 120; i++) await new Promise(r => setTimeout(r, 250));
+  await run();
+  if (state.error) throw new Error(state.error);
 }
 
 async function applyIncoming(list, { serverWins = false } = {}) {

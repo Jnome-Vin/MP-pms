@@ -187,7 +187,17 @@ export default {
     });
     $e('#codes').onclick = async () => {
       // สร้างรหัสผูก LINE ให้ห้องที่ยังไม่มี: ห้องพัก/Kiosk ทุกห้อง + ห้องประเภทอื่นที่มีผู้เช่า (เช่น 102 ห้องซักผ้า)
-      for (const r of M.rooms().filter(r => (r.kind === 'room' || r.kind === 'kiosk' || M.tenantOf(r.id)) && !M.isJoinedRoom(r.id))) if (!r.lineCode) await db.put('rooms', { ...r, lineCode: randomString(6, '0123456789') });
+// เชื่อม Google แล้ว: ใช้รหัสบน server เป็นหลัก และแสดงเฉพาะรหัสที่ขึ้น server แล้ว (รหัสที่อยู่แค่ในเครื่อง ผู้เช่าส่งมาก็ผูกไม่ได้)
+      const server = isServerMode(); let onServer = null;
+      const btn = $e('#codes'); if (btn) btn.disabled = true;
+      try {
+        if (server) { await sync.flush(); const q = await sync.syncRooms(); await sync.flush();
+          if (q.missing && auth.current()?.role !== 'admin') { await confirmBox(`${SITE.unit} ${q.missing} รายการยังไม่ขึ้นระบบกลาง รหัสจึงยังใช้ผูก LINE ไม่ได้ — ให้ Administrator เปิดแอปและเข้าสู่ระบบ 1 ครั้งก่อน แล้วกดปุ่มนี้ใหม่`, 'รับทราบ'); return; } }
+  for (const r of M.rooms().filter(r => (r.kind === 'room' || r.kind === 'kiosk' || M.tenantOf(r.id)) && !M.isJoinedRoom(r.id))) if (!r.lineCode) await db.put('rooms', { ...r, lineCode: randomString(6, '0123456789') });
+        if (server) { await sync.flush(); onServer = (await sync.syncRooms()).codes; }
+      } catch (e) { toast('ตรวจรหัสกับระบบกลางไม่สำเร็จ ยังไม่ควรแจกรหัส: ' + e.message, 6000); return; }
+      finally { if (btn) btn.disabled = false; }
+      const usable = r => r.lineCode && (!onServer || onServer.get(r.id) === String(r.lineCode));
       // ข้อความชวนผู้เช่าผูก LINE (รหัสอยู่บรรทัดของตัวเอง — webhook รับได้แม้ผู้เช่าคัดลอกข้อความทั้งหมดส่งกลับมา)
       // ผู้เช่าต่างชาติ (ภาษาบนบิล = อังกฤษ) ได้ข้อความภาษาอังกฤษ
       const msgLines = r => M.tenantOf(r.id)?.lang === 'en'
@@ -198,7 +208,7 @@ export default {
       const msgHtml = r => { const l = msgLines(r); return l.slice(0, -1).map(esc).join('<br>') + `<br><b style="color:#e00000">${esc(l[l.length - 1])}</b>`; };
       const box = openModal(`<h3>รหัสผูก LINE OA</h3><p class="note">ให้ผู้เช่าส่งข้อความ <b>เลข${SITE.unit}-รหัส</b> มาที่ LINE OA (1 สัญญา = 1 รหัส) · กด 📋 เพื่อคัดลอกข้อความไปวางในแชทของผู้เช่า</p>
         <div class="scroll" style="max-height:50vh"><table class="tbl"><thead><tr><th>${SITE.unit}</th><th>ผู้เช่า</th><th>ข้อความที่ต้องส่ง</th><th>สถานะ</th><th></th></tr></thead><tbody>
-        ${M.rooms().filter(r => r.lineCode).map(r => { const l = M.lineLinkOf(r.id); return `<tr><td>${r.id}</td><td>${esc(M.tenantOf(r.id)?.name || '-')}${M.tenantOf(r.id)?.lang === 'en' ? ' <span class="pill idle" title="ผู้เช่าต่างชาติ — ข้อความเป็นภาษาอังกฤษ">EN</span>' : ''}</td><td><code style="color:#e00000;font-weight:700">${r.id}-${r.lineCode}</code></td><td>${l ? '✅ ' + esc(l.displayName || '') : '-'}</td>
+        ${M.rooms().filter(usable).map(r => { const l = M.lineLinkOf(r.id); return `<tr><td>${r.id}</td><td>${esc(M.tenantOf(r.id)?.name || '-')}${M.tenantOf(r.id)?.lang === 'en' ? ' <span class="pill idle" title="ผู้เช่าต่างชาติ — ข้อความเป็นภาษาอังกฤษ">EN</span>' : ''}</td><td><code style="color:#e00000;font-weight:700">${r.id}-${r.lineCode}</code></td><td>${l ? '✅ ' + esc(l.displayName || '') : '-'}</td>
           <td style="white-space:nowrap"><button class="btn sm" data-copy="${r.id}" title="คัดลอกข้อความพร้อมรหัส">📋 คัดลอก</button>${l && auth.current()?.role === 'admin' ? ` <button class="btn sm" data-unlink="${r.id}" style="color:var(--bad)" title="ยกเลิกการผูก LINE ของสัญญานี้ (ต้องใส่รหัสผ่าน)">🔓 ยกเลิกการผูก</button>` : ''}</td></tr>`; }).join('')}
         </tbody></table></div><div class="form-acts"><button class="btn" id="cx">ปิด</button><button class="btn pri" id="cp">พิมพ์ใบแจ้งรหัส</button></div>`, { wide: true });
       // ยกเลิกการผูก LINE: ยืนยันด้วยรหัสผ่านของผู้ใช้ที่เข้าสู่ระบบ · เลือกเปลี่ยนรหัสผูกใหม่ได้ (LINE เดิมผูกกลับด้วยรหัสเก่าไม่ได้)
@@ -225,7 +235,7 @@ export default {
       });
       box.querySelector('#cx').onclick = closeModal;
       box.querySelector('#cp').onclick = () => {
-        printInFrame(M.rooms().filter(r => r.lineCode && M.tenantOf(r.id) && !M.isJoinedRoom(r.id)).map(r => M.tenantOf(r.id).lang === 'en'
+        printInFrame(M.rooms().filter(r => usable(r) && M.tenantOf(r.id) && !M.isJoinedRoom(r.id)).map(r => M.tenantOf(r.id).lang === 'en'
           ? `<div class="bill"><h4>${esc(M.property().nameEn || M.property().name)} — Room ${r.id}</h4>
           <p>Receive your bills via LINE: add the building's LINE OA as a friend, then send this number</p><p style="font-size:28px;font-family:monospace;color:#e00000"><b>${r.id}-${r.lineCode}</b></p></div>`
           : `<div class="bill"><h4>${esc(M.property().name)} — ${SITE.unit} ${r.id}</h4>
