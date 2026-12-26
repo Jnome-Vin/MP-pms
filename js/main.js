@@ -208,9 +208,9 @@ export function meterDue(d = new Date()) {
   const x = new Date(d.getFullYear(), d.getMonth() + (d.getDate() >= 23 ? 1 : 0), 1);
   const P = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
   const noMeter = new Set((SITE.floors || []).filter(f => f.noMeter).map(f => Number(f.no)));
-  const left = db.all('tenants').filter(t => t.active && String(t.since || '') < `${P}-01`)
+  const left = db.all('tenants').filter(t => t.active && !(t.selfWater && t.selfElec) && String(t.since || '') < `${P}-01`)
     .filter(t => { const r = db.get('rooms', t.room); return r && !noMeter.has(Number(r.floor)); })
-    .filter(t => { const b = db.get('bills', M.billId(P, t.room)); return !(b && b.status && b.status !== 'draft' && b.wCur != null && (b.eCur != null || b.selfE)); });
+    .filter(t => { const b = db.get('bills', M.billId(P, t.room)); return !(b && b.status && b.status !== 'draft' && (b.wCur != null || b.noW) && (b.eCur != null || b.selfE)); });
   return { period: P, month: `${TH_MON[x.getMonth()]} ${x.getFullYear() + 543}`, left };
 }
 function meterNotice() {

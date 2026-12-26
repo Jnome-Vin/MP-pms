@@ -5,7 +5,7 @@ export { SITE };
 export const APP = {
   name: SITE.name,
   product: SITE.product || 'REA-PMS',
-  version: '1.2.6 · mp22',   // เลขรุ่นที่แสดงใต้โลโก้ — เปลี่ยนคู่กับ VERSION ใน sw.js
+  version: '1.2.7 · mp23',   // เลขรุ่นที่แสดงใต้โลโก้ — เปลี่ยนคู่กับ VERSION ใน sw.js
   hashIterations: 5000,          // รอบ hash ของรหัสผ่านที่ตั้งใหม่ — ต้องตรงกับ HASH_ITER ใน backend/Auth.gs
   hashIterationsOld: 1000,       // บัญชีเดิมที่ยังไม่ได้เปลี่ยนรหัส
   maxFails: 5, lockMinutes: 15,  // ใส่รหัสผิดกี่ครั้งจึงล็อก / ล็อกกี่นาที — ต้องตรงกับ backend/Security.gs

@@ -9,7 +9,7 @@ const f = { from: '', to: '', user: '', q: '' };
 const when = iso => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString('th-TH', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
 // ชื่อช่องข้อมูลที่พบบ่อย แสดงเป็นภาษาไทย (ข้อมูลที่เก็บยังเป็นชื่อช่องเดิม)
 const FIELD = { rent: 'ค่าเช่า', water: 'ค่าน้ำ/หน่วย', elec: 'ค่าไฟ/หน่วย', name: 'ชื่อ', phone: 'โทร', address: 'ที่อยู่', deposit: 'เงินประกัน', rentAdvance: 'ค่าเช่าล่วงหน้า', status: 'สถานะ', payments: 'รายการชำระ',
-  wCur: 'มิเตอร์น้ำ', eCur: 'มิเตอร์ไฟ', wPrev: 'มิเตอร์น้ำครั้งก่อน', ePrev: 'มิเตอร์ไฟครั้งก่อน', wRate: 'อัตราค่าน้ำ', eRate: 'อัตราค่าไฟ', active: 'ยังเช่าอยู่', room: 'หน่วยเช่า', dueDay: 'วันครบกำหนด', dueDate: 'ครบกำหนด',
+  selfWater: 'ขอน้ำประปาเอง', selfElec: 'ขอไฟฟ้าเอง', wCur: 'มิเตอร์น้ำ', eCur: 'มิเตอร์ไฟ', wPrev: 'มิเตอร์น้ำครั้งก่อน', ePrev: 'มิเตอร์ไฟครั้งก่อน', wRate: 'อัตราค่าน้ำ', eRate: 'อัตราค่าไฟ', active: 'ยังเช่าอยู่', room: 'หน่วยเช่า', dueDay: 'วันครบกำหนด', dueDate: 'ครบกำหนด',
   parkingFee: 'ค่าที่จอด', fridge: 'ค่าตู้เย็น', floor: 'ชั้น/โซน', kind: 'ประเภท', type: 'ชนิด', label: 'ชื่อเรียก', since: 'วันเข้า', moveOut: 'วันย้ายออก', items: 'รายการอื่น', idleMin: 'ล็อกหน้าจอ (นาที)', remindDays: 'เตือนสำรอง (วัน)',
   idNo: 'เลขบัตร', lineCode: 'รหัสผูก LINE', idPhoto: 'รูปบัตร', plate: 'ทะเบียนรถ', invoiceNo: 'เลขที่ใบแจ้งหนี้', note: 'หมายเหตุ', maxOccupants: 'ผู้พักร่วมสูงสุด', minOn: 'ใช้ขั้นต่ำ', lang: 'ภาษา', company: 'บริษัท', birthDate: 'วันเกิด', deleted: 'ลบ', floors: 'ผัง' };
 const detail = d => esc(d).split(' | ').map(s => s.replace(/^(\w+): /, (m, k) => (FIELD[k] ? FIELD[k] : k) + ': ')).join('<br>');

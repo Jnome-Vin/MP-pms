@@ -253,17 +253,18 @@ export function openTenantForm(t, done) {
 // ย้ายออก: จดมิเตอร์น้ำ-ไฟตอนออก + รายการหักค่าเสียหาย → ยอดคืนเงินประกัน → พิมพ์เอกสารคืนเงิน
 // เลขมิเตอร์ตอนออกจะเป็นเลขเริ่มต้นของผู้เช่าคนถัดไป (model.prevMeters)
 export async function moveOut(t, done) {
-  const room = db.get('rooms', t.room), rt = M.roomRates(room, t), last = M.readings(t.room)[0] || {};
+  const room = db.get('rooms', t.room), rt = M.roomRates(room, t), last = M.readings(t.room)[0] || {}, noW = !!t.selfWater, noE = !!t.selfElec;   // ผู้เช่าขอน้ำ/ไฟเอง: ไม่ต้องจดมิเตอร์ตอนย้ายออก
   let items = [{ name: '', amount: '' }];
   const box = openModal(`<h3>ย้ายออก — ห้อง ${t.room}</h3><p style="margin-top:-8px">${esc(t.name)}</p>
     <form class="form" onsubmit="return false">
       <label>วันที่ย้ายออก</label><input id="mo-date" type="date" value="${new Date().toISOString().slice(0, 10)}">
     </form>
     <table class="tbl" style="margin:12px 0"><thead><tr><th>มิเตอร์</th><th class="n">เลขเดิม</th><th class="n">เลขตอนออก</th><th class="n">หน่วย</th><th class="n">ราคา/หน่วย</th><th class="n">เงิน</th></tr></thead><tbody>
-      <tr><td>น้ำประปา</td><td class="n"><input id="mo-wp" type="number" value="${last.w ?? ''}"></td><td class="n"><input id="mo-wc" type="number" placeholder="เลขใหม่"></td><td class="n" id="mo-wu">-</td><td class="n">${rt.water}</td><td class="n" id="mo-wa">-</td></tr>
-      <tr><td>ไฟฟ้า</td><td class="n"><input id="mo-ep" type="number" value="${last.e ?? ''}"></td><td class="n"><input id="mo-ec" type="number" placeholder="เลขใหม่"></td><td class="n" id="mo-eu">-</td><td class="n">${rt.elec}</td><td class="n" id="mo-ea">-</td></tr>
+      <tr ${noW ? 'hidden' : ''}><td>น้ำประปา</td><td class="n"><input id="mo-wp" type="number" value="${last.w ?? ''}"></td><td class="n"><input id="mo-wc" type="number" placeholder="เลขใหม่"></td><td class="n" id="mo-wu">-</td><td class="n">${rt.water}</td><td class="n" id="mo-wa">-</td></tr>
+      <tr ${noE ? 'hidden' : ''}><td>ไฟฟ้า</td><td class="n"><input id="mo-ep" type="number" value="${last.e ?? ''}"></td><td class="n"><input id="mo-ec" type="number" placeholder="เลขใหม่"></td><td class="n" id="mo-eu">-</td><td class="n">${rt.elec}</td><td class="n" id="mo-ea">-</td></tr>
     </tbody></table>
-    <p class="note" style="margin-top:-6px">เลขเดิม = จดล่าสุด${last.date ? ' ' + thDate(last.date) : ''} (แก้ได้) · เลขตอนออกจะเป็นเลขเริ่มของผู้เช่าคนถัดไป</p>
+    ${noW || noE ? `<p class="missing-box">⚠️ ผู้เช่าขอ${[noW && 'น้ำประปา', noE && 'ไฟฟ้า'].filter(Boolean).join('และ')}เอง — ตรวจว่าโอนมิเตอร์คืนให้ผู้ให้เช่าเรียบร้อยแล้วก่อนคืนเงินประกัน</p>` : ''}
+    <p class="note" style="margin-top:-6px" ${noW && noE ? 'hidden' : ''}>เลขเดิม = จดล่าสุด${last.date ? ' ' + thDate(last.date) : ''} (แก้ได้) · เลขตอนออกจะเป็นเลขเริ่มของผู้เช่าคนถัดไป</p>
     <div class="toolbar" style="justify-content:space-between"><b>เงินประกัน${M.depositUsed(t) ? ` <span class="note" style="font-weight:400">(฿${fmt0(t.deposit)} หักชำระบิลไปแล้ว ฿${fmt0(M.depositUsed(t))})</span>` : ''}</b><input class="input" id="mo-dep" type="number" value="${M.depositLeft(t)}" style="width:140px;text-align:right"></div>
     <b style="display:block;margin:12px 0 6px">รายการหัก</b>
     <div id="mo-items"></div>
@@ -293,7 +294,7 @@ export async function moveOut(t, done) {
   };
   const doc = () => {
     const wt = M.meterSetup(t, t.room, '9999-12').tier;   // ค่าน้ำตอนย้ายออกคิดเหมาจ่ายตามสัญญาเหมือนในบิล
-    const c = M.calcBill({ room: t.room, period: '0000-00', wPrev: n('mo-wp'), wCur: n('mo-wc'), wRate: rt.water, ePrev: n('mo-ep'), eCur: n('mo-ec'), eRate: rt.elec, ...(wt ? { tier: { ...wt, eTable: [] }, wAdd: true } : {}) });
+    const c = M.calcBill({ room: t.room, period: '0000-00', wPrev: n('mo-wp'), wCur: n('mo-wc'), wRate: rt.water, ePrev: n('mo-ep'), eCur: n('mo-ec'), eRate: rt.elec, noW, selfE: noE, ...(wt ? { tier: { ...wt, eTable: [] }, wAdd: true } : {}) });
     const ded = items.filter(o => o.name || Number(o.amount)).map(o => ({ name: o.name.trim(), amount: Number(o.amount) || 0 }));
     const deposit = n('mo-dep') || 0, totalDed = c.water + c.elec + ded.reduce((a, o) => a + o.amount, 0);
     return { date: v('mo-date'), deposit, wPrev: n('mo-wp'), wCur: n('mo-wc'), wu: c.wu, wRate: rt.water, water: c.water, wMin: c.wMin ? c.wBilled : null, wTier: c.wTier, wOver: c.wOver, wFlat: c.wOver ? Math.round((c.water - c.wOver * rt.water) * 100) / 100 : null,
@@ -324,13 +325,13 @@ export async function moveOut(t, done) {
 
   const save = async print => {
     const d = doc();
-    if (d.wCur == null || d.eCur == null) return box.querySelector('#mo-err').textContent = 'กรุณาจดเลขมิเตอร์น้ำและไฟตอนย้ายออก';
+    if ((!noW && d.wCur == null) || (!noE && d.eCur == null)) return box.querySelector('#mo-err').textContent = `กรุณาจดเลขมิเตอร์${[!noW && 'น้ำ', !noE && 'ไฟ'].filter(Boolean).join('และ')}ตอนย้ายออก`;
     if (d.refund >= 0 && how === 'transfer' && !d.acctNo) return box.querySelector('#mo-err').textContent = 'กรุณาใส่เลขที่บัญชีสำหรับโอนคืนเงิน';
     if (d.refund < 0) { delete d.bank; delete d.acctNo; delete d.acctName; d.refundMethod = ''; }
     d.no = nextRefundNo(d.date, db.all('tenants', { full: true }));   // เลขที่ใบคืนเงินประกัน RF6910-1
     if ((d.wu ?? 0) < 0 || (d.eu ?? 0) < 0) return box.querySelector('#mo-err').textContent = 'เลขมิเตอร์ตอนออกน้อยกว่าเลขเดิม กรุณาตรวจสอบ';
     const releaseSlots = box.querySelector('#mo-slot').checked ? M.slotsOf(t.room) : [];
-    const rec = { ...t, active: false, moveOut: d.date, moveOutAt: new Date().toISOString(), moveOutMeter: { w: d.wCur, e: d.eCur },
+    const rec = { ...t, active: false, moveOut: d.date, moveOutAt: new Date().toISOString(), moveOutMeter: { w: noW ? null : d.wCur, e: noE ? null : d.eCur },
       moveOutDoc: d, moveOutSlots: releaseSlots.map(s => ({ id: s.id, plate: s.plate, vehicle: s.vehicle })) };
     await db.put('tenants', rec);
     for (const s of releaseSlots) await db.put('slots', { ...s, room: '', plate: '', vehicle: '' });

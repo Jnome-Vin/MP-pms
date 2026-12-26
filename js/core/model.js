@@ -36,9 +36,9 @@ export const latestPeriod = () => periods()[0] || null;
 // เลขมิเตอร์ทั้งหมดของห้อง: จากบิล (วันที่จด) และจากการย้ายออก (จดตอนผู้เช่าออก) — เรียงจากใหม่ไปเก่า
 export function readings(roomId, before = '9999-12-31') {
   const list = [];
-  for (const b of db.all('bills')) if (b.room === roomId && b.wCur != null && (b.eCur != null || b.selfE))   // selfE = ผู้เช่าขอไฟฟ้าเอง ไม่มีเลขไฟ
-    list.push({ w: b.wCur, e: b.eCur ?? null, date: b.meterDate || `${shiftP(b.period, -1)}-25`, from: 'bill', period: b.period });
-  for (const t of db.all('tenants')) if (t.room === roomId && !t.active && t.moveOutMeter?.w != null)
+  for (const b of db.all('bills')) if (b.room === roomId && (b.wCur != null || b.noW) && (b.eCur != null || b.selfE))   // selfE = ผู้เช่าขอไฟฟ้าเอง ไม่มีเลขไฟ · noW = ผู้เช่าขอน้ำประปาเอง ไม่มีเลขน้ำ
+    list.push({ w: b.noW ? null : b.wCur, e: b.eCur ?? null, date: b.meterDate || `${shiftP(b.period, -1)}-25`, from: 'bill', period: b.period });
+  for (const t of db.all('tenants')) if (t.room === roomId && !t.active && t.moveOutMeter && (t.moveOutMeter.w != null || t.moveOutMeter.e != null || (t.selfWater && t.selfElec)))
     list.push({ w: t.moveOutMeter.w, e: t.moveOutMeter.e, date: t.moveOut, from: 'moveout', tenant: t.name });
   return list.filter(r => r.date < before).sort((a, b) => b.date.localeCompare(a.date) || (a.from === 'moveout' ? -1 : 1));
 }
@@ -85,7 +85,7 @@ function metersOf(b, k) {
 }
 export function calcBill(b) {
   const r = rates(), room = db.get('rooms', b.room);
-  const wu = unitsOf(b, 'w');
+  const wu = b.noW ? null : unitsOf(b, 'w');
   const eu = b.selfE ? null : unitsOf(b, 'e');
   const applyMin = r.minOn && !room?.noMin, T = b.tier || null;
   const calcW = u => T && u != null && T.wUnits !== '' && T.wUnits != null ? tierW(u, Number(b.wRate) || 0, T, waterAdd(b)) : utility(u, Number(b.wRate) || 0, minUnits('w'), applyMin);
@@ -103,7 +103,7 @@ export function calcBill(b) {
   const other = items.reduce((a, o) => a + o.amount, 0);
   const total = round((Number(b.rent) || 0) + water + elec + (Number(b.fridge) || 0) + (Number(b.parking) || 0) + (Number(b.phone) || 0) + other);
   const paid = round((b.payments || []).reduce((a, p) => a + (Number(p.amount) || 0) + (Number(p.wht) || 0), 0));   // ภาษีหัก ณ ที่จ่ายถือเป็นยอดที่ชำระแล้ว
-  return { wu, eu, wParts, eParts, water: round(water), elec: round(elec), items, other, total, paid, balance: round(total - paid), ready: wu != null && (eu != null || !!b.selfE),
+  return { wu, eu, wParts, eParts, water: round(water), elec: round(elec), items, other, total, paid, balance: round(total - paid), ready: (wu != null || !!b.noW) && (eu != null || !!b.selfE),
     wMin: !legacyW && wx.min, eMin: !legacyE && ex.min, wBilled: wx.billed, eBilled: ex.billed, wTier: !!wx.tier, wOver: wx.over || 0, eTier: !!ex.tier };
 }
 const round = n => Math.round(n * 100) / 100;
@@ -250,20 +250,23 @@ export const expiringTenants = () => db.all('tenants').filter(t => t.active).map
 // เลขเดิมของมิเตอร์เพิ่ม = เลขล่าสุดของบิลก่อนหน้า → ถ้าไม่มี ใช้เลขเริ่มต้นในสัญญา
 // รับโอนมิเตอร์ไฟคืน (elecBack) แล้วบิลแรกหลังจากนั้นเริ่มนับจากเลข ณ วันรับโอน
 export function meterSetup(t, roomId, period) {
-  const out = { selfE: false, mx: [], tier: null, wPrev: undefined, ePrev: undefined };
+  const out = { selfE: false, noW: false, mx: [], tier: null, wPrev: undefined, ePrev: undefined };
   if (!t) return out;
   const C = t.contract || {}, names = t.meters || {}, num = v => (v === '' || v == null || isNaN(v) ? null : Number(v));
-  out.selfE = !!t.selfElec;
+  out.selfE = !!t.selfElec; out.noW = !!t.selfWater;
   const prev = db.all('bills').filter(x => x.room === roomId && x.period < period && x.tenantId === t.id).sort((a, b) => b.period.localeCompare(a.period))[0];
+  const backW = !out.noW && t.waterBack && (!prev || prev.noW || prev.wCur == null) ? t.waterBack : null;   // รับโอนมิเตอร์น้ำคืน (แบบเดียวกับไฟ)
   const back = !out.selfE && t.elecBack && (!prev || prev.selfE || prev.eCur == null) ? t.elecBack : null;
-  if (!prev && num(C.meterW) != null) out.wPrev = num(C.meterW);
+  if (backW) out.wPrev = num(backW.readings?.[0]);
+  else if (!prev && !out.noW && num(C.meterW) != null) out.wPrev = num(C.meterW);
   if (!out.selfE && back) out.ePrev = num(back.readings?.[0]);
   else if (!prev && !out.selfE && num(C.meterE) != null) out.ePrev = num(C.meterE);
   for (const k of ['w', 'e']) {
-    if (k === 'e' && out.selfE) continue;
+    if (k === 'e' ? out.selfE : out.noW) continue;
     (names[k] || []).forEach((name, i) => {
       if (!i) return;
-      let p = k === 'e' && back ? num(back.readings?.[i]) : prev?.mx?.find(m => m.k === k && m.i === i)?.cur ?? null;
+      const bk = k === 'e' ? back : backW;
+      let p = bk ? num(bk.readings?.[i]) : prev?.mx?.find(m => m.k === k && m.i === i)?.cur ?? null;
       if (p == null) p = num((C[k + 'Starts'] || [])[i]);
       out.mx.push({ k, i, name, prev: p, cur: null });
     });
@@ -286,7 +289,7 @@ export function syncDraft(b) {
   const own = b.tenantId ? db.get('tenants', b.tenantId) : null, t = own || tenantOf(b.room);
   if (!t || t.active === false || t.room !== b.room) return b;
   const ms = meterSetup(t, b.room, b.period), rt = roomRates(db.get('rooms', b.room), t), ids = roomsOfTenant(t);
-  const { rooms: _r, mx: old = [], selfE: _s, tier: _t, ...o } = b;
+  const { rooms: _r, mx: old = [], selfE: _s, noW: _w, tier: _t, ...o } = b;
   const mx = ms.mx.map(m => {
     const e = old.find(x => x.k === m.k && x.name === m.name) || old.find(x => x.k === m.k && x.i === m.i && !db.get('rooms', x.name) && !ids.includes(m.name));
     // คลังที่เพิ่งรวมเข้ามา: ใช้เลขที่จดไว้แล้วในบิลร่างเดิมของคลังนั้น
@@ -295,8 +298,8 @@ export function syncDraft(b) {
     return e ? { ...m, prev: e.prev ?? m.prev, cur: e.cur ?? null, ...(e.j ? { j: 1 } : {}) } : m;
   });
   return { ...o, tenantId: t.id, tenantName: t.name || '', rent: Number(t.rent ?? db.get('rooms', b.room)?.rent) || 0, wRate: rt.water, eRate: rt.elec,
-    wPrev: b.wPrev ?? ms.wPrev ?? null, ePrev: b.ePrev ?? ms.ePrev ?? null, fridge: Number(t.fridge) || 0, parking: Number(t.parkingFee) || 0,
-    ...(ms.selfE ? { selfE: true } : {}), ...(mx.length ? { mx } : {}), ...(ms.tier ? { tier: ms.tier } : {}), ...(ids.length > 1 ? { rooms: ids } : {}) };
+    wPrev: (b.noW && !ms.noW ? ms.wPrev : null) ?? b.wPrev ?? ms.wPrev ?? null, ePrev: b.ePrev ?? ms.ePrev ?? null, fridge: Number(t.fridge) || 0, parking: Number(t.parkingFee) || 0,
+    ...(ms.selfE ? { selfE: true } : {}), ...(ms.noW ? { noW: true } : {}), ...(mx.length ? { mx } : {}), ...(ms.tier ? { tier: ms.tier } : {}), ...(ids.length > 1 ? { rooms: ids } : {}) };
 }
 
 // ปรับข้อมูลเก่าในเครื่องให้ตรงรุ่นปัจจุบัน (เรียกตอนเปิดแอปและหลังนำเข้าไฟล์)
