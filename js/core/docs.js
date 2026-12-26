@@ -18,9 +18,9 @@ export async function asset(key) {
 export const preloadAssets = () => Promise.all(Object.keys(ASSETS).map(asset));
 
 const T = {
-  th: { invoice: 'ใบแจ้งหนี้', receipt: 'ใบเสร็จรับเงิน', room: 'หมายเลขห้อง', name: 'ชื่อ-นามสกุล', date: 'วันเวลาที่พิมพ์', item: 'รายการ', qty: 'จำนวนหน่วย',
+  th: { invoice: 'ใบแจ้งหนี้', receipt: 'ใบเสร็จรับเงิน', room: 'หมายเลขคลัง/อาคารพาณิชย์', name: 'ชื่อ-นามสกุล', date: 'วันเวลาที่พิมพ์', item: 'รายการ', qty: 'จำนวนหน่วย',
     price: 'ราคาต่อหน่วย', amount: 'จำนวนเงิน', total: 'รวมเงิน', paid: 'ชำระแล้ว', balance: 'คงค้าง', tenant: 'ผู้เช่า', preparer: 'ผู้จัดทำ', receiver: 'ผู้รับเงิน', due: 'ครบกำหนดชำระ' },
-  en: { invoice: 'INVOICE', receipt: 'RECEIPT', room: 'Room No', name: 'Name', date: 'Print Date', item: 'Description', qty: 'Quantity',
+  en: { invoice: 'INVOICE', receipt: 'RECEIPT', room: 'Warehouse/Building No', name: 'Name', date: 'Print Date', item: 'Description', qty: 'Quantity',
     price: 'Price/Unit', amount: 'Amount', total: 'Total', paid: 'Paid', balance: 'Balance', tenant: 'TENANT', preparer: 'PREPARER', receiver: 'RECEIVER', due: 'Due date' },
 };
 
@@ -192,7 +192,7 @@ export async function refundDocHtml(t) {
   </tr></table>
   <div class="rule"></div>
   <table class="info">
-    <tr><td class="k">หมายเลขห้อง :</td><td>${esc(t.room)}</td></tr>
+    <tr><td class="k">หมายเลขคลัง/อาคารพาณิชย์ :</td><td>${esc(t.room)}</td></tr>
     <tr><td class="k">ชื่อ-นามสกุล :</td><td>${esc(t.name || '')}</td></tr>
     <tr><td class="k">วันที่ย้ายออก :</td><td>${y ? `${dd}/${m}/${y + 543}` : '-'}</td></tr>
     <tr><td class="k">วันเวลาที่พิมพ์ :</td><td>${now.getDate()}/${now.getMonth() + 1}/${now.getFullYear()}<span style="display:inline-block;width:80px"></span>${now.toTimeString().slice(0, 8)}</td></tr>
