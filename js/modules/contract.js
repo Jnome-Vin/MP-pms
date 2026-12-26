@@ -720,7 +720,7 @@ async function openContractWH(tIn = {}, done) {
       const stop = s => { q('#c-err').textContent = s; q('#c-merge').scrollIntoView({ block: 'center' }); return false; };
       if (!mPick) return stop('กรุณาเลือกว่ายอดค่าเช่าและเงินประกันรวมทุกคลังแล้ว หรือต้องบวกกัน');
       if (mg.some(o => !!o.selfElec !== !!C.selfElec)) return stop('คลังที่จะรวมตั้งค่า "ขอไฟฟ้าเอง" ไม่เหมือนกัน กรุณาแก้ให้ตรงกันก่อนรวม');
-      if (mg.some(o => !!o.selfWater !== !!C.selfWater)) return stop('คลังที่จะรวมตั้งค่า "ขอน้ำประปาเอง" ไม่เหมือนกัน กรุณาแก้ให้ตรงกันก่อนรวม');
+      if (mg.some(o => !!o.selfWater !== !!C.selfWater)) return stop('คลังที่จะรวมตั้งค่า "ขอประปาเอง" ไม่เหมือนกัน กรุณาแก้ให้ตรงกันก่อนรวม');
       const now = new Date().toLocaleDateString('sv').slice(0, 7);
       const ob = mg.flatMap(o => db.all('bills').filter(b => b.room === o.room && b.status !== 'draft' && b.period >= now && (db.get('bills', M.billId(b.period, C.room))?.status || 'draft') === 'draft'))[0];
       if (ob) return stop(`คลัง ${ob.room} ออกใบแจ้งหนี้งวด ${ob.period} ไปแล้ว — ออกใบแจ้งหนี้ของคลัง ${C.room} งวดเดียวกันก่อน แล้วค่อยรวมสัญญา`);

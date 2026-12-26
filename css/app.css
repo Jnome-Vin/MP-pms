@@ -411,6 +411,8 @@ body:not(:has(#view)) .zoomer,body.locked .zoomer{display:none}
 
 /* เตือนจดมิเตอร์ (mp14) */
 .meter-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border:2px solid var(--bad);border-radius:10px;background:var(--bad-soft)}
+#auth-notice{position:sticky;top:0;z-index:20}
+.auth-notice .msg{color:var(--bad);font-weight:700;font-size:16px;margin-right:auto}.auth-notice small{display:block;font-weight:400;font-size:13px}
 .meter-notice .blink{color:var(--bad);font-weight:700;font-size:16px;margin-right:auto;animation:mnBlink 1s steps(1) infinite}
 @keyframes mnBlink{50%{opacity:.15}}
 @media (prefers-reduced-motion:reduce){.meter-notice .blink{animation:none}}

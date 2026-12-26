@@ -529,7 +529,7 @@ export default {
     <div class="scroll"><table class="tbl"><thead><tr>
       <th>ห้อง</th><th>ผู้เช่า</th><th class="n">น้ำ เดิม</th><th class="n">น้ำ ใหม่</th><th class="n">หน่วย</th><th class="n">ไฟ เดิม</th><th class="n">ไฟ ใหม่</th><th class="n">หน่วย</th>
       <th class="n">ค่าเช่า</th><th class="n">อื่นๆ</th><th class="n">รวม</th><th>เลขที่</th><th>สถานะ</th><th></th></tr></thead><tbody>
-    ${rows.map(b => { const c = M.calcBill(b), s = M.billState(b), lock = s === 'paid';
+    ${rows.map(b => { const c = M.calcBill(b), s = M.billState(b), lock = s === 'paid', ws = waterSelf(b);
       const other = (b.fridge || 0) + (b.parking || 0) + c.other + (b.phone || 0);
       const mxW = (b.mx || []).filter(m => m.k === 'w'), mxE = (b.mx || []).filter(m => m.k === 'e'), multi = mxW.length || mxE.length;
       const inp = (k, v, cur, title = '') => `<input data-k="${k}" value="${v ?? ''}" inputmode="numeric" ${lock ? 'disabled' : ''} ${cur ? 'class="cur"' : `title="${title || 'เลขเดิม (แก้ได้)'}"`}>`;
@@ -543,9 +543,9 @@ export default {
       const nm0 = k => multi && (k === 'w' ? mxW : mxE).length ? `<div class="note" style="font-size:11px">${esc((db.get('tenants', b.tenantId)?.meters?.[k] || [])[0] || '')}</div>` : '';
       return `<tr data-room="${b.room}" data-r="${b.room}" class="${odd(b) ? 'warnrow' : ''}" ${b.room === focusRoom ? 'style="outline:2px solid var(--brand)"' : ''}>
       <td><b>${b.room}</b></td><td>${esc(b.tenantName)}</td>
-      ${b.noW ? `<td class="n" colspan="3"><span class="pill idle" title="ผู้เช่าชำระค่าน้ำกับการประปาเอง (ตั้งในสัญญาเช่า)">💧 ขอน้ำประปาเอง</span><span data-wu hidden></span></td>`
+      ${ws === 'self' ? `<td class="n" colspan="3"><span class="pill idle" title="ผู้เช่าชำระค่าน้ำกับการประปาเอง (ตั้งในสัญญาเช่า)">💧 ขอประปาเอง</span><span data-wu hidden></span></td>`
         : `<td class="n">${inp('wPrev', b.wPrev)}${nm0('w')}</td>
-      <td class="n">${inp('wCur', b.wCur, true)}</td><td class="n" data-wu>${c.wu ?? '-'}${mxW.length ? '<div class="note" style="font-size:11px">รวม</div>' : ''}</td>`}
+      <td class="n">${inp('wCur', b.wCur, true)}${ws === 'billed' ? `<div style="margin-top:4px"><span class="pill warn" title="สัญญาตั้งว่าผู้เช่าขอประปาเอง แต่บิลที่ออกแล้วใบนี้คิดค่าน้ำ ${fmt(c.water)} บาท — กรุณาตรวจบิล">💧 ขอประปาเอง ⚠️</span></div>` : ''}</td><td class="n" data-wu>${c.wu ?? '-'}${mxW.length ? '<div class="note" style="font-size:11px">รวม</div>' : ''}</td>`}
       ${b.selfE ? `<td class="n" colspan="3"><span class="pill idle" title="ผู้เช่าชำระค่าไฟกับการไฟฟ้าเอง (ตั้งในสัญญาเช่า)">⚡ ขอไฟฟ้าเอง</span><span data-eu hidden></span></td>`
         : `<td class="n">${inp('ePrev', b.ePrev)}${nm0('e')}</td>
       <td class="n">${inp('eCur', b.eCur, true)}</td><td class="n" data-eu>${c.eu ?? '-'}${mxE.length ? '<div class="note" style="font-size:11px">รวม</div>' : ''}</td>`}
@@ -606,6 +606,15 @@ export default {
   },
 };
 
+// ผู้เช่าขอประปาเอง: 'self' = แสดงป้ายแทนช่องเลขน้ำ · 'billed' = เปิดสวิตช์หลังออกบิลที่คิดค่าน้ำไปแล้ว (คงเลขและยอดไว้ แสดงป้ายเตือน) · '' = จดมิเตอร์ตามปกติ
+function waterSelf(b) {
+  if (b.noW) return 'self';
+  if (b.status === 'draft' || !db.get('tenants', b.tenantId)?.selfWater) return '';
+  const c = M.calcBill(b);
+  if (!c.water && !c.wu && !(b.mx || []).some(m => m.k === 'w')) return 'self';
+  return M.billState(b) === 'paid' ? '' : 'billed';
+}
+
 // แบบฟอร์มจดมิเตอร์ (พิมพ์ไปเดินจด)
 function printMeterForm(rows) {
   const p = M.property();
@@ -613,7 +622,7 @@ function printMeterForm(rows) {
     <h3 style="margin:0">${esc(p.name)} — แบบฟอร์มจดมิเตอร์น้ำ-ไฟ</h3><p>สำหรับบิลเดือน ${periodLabel(period)} · วันที่จด ....................... ผู้จด .......................</p>
     <table class="rep" style="font-size:13px"><thead><tr><th>ห้อง</th><th>ผู้เช่า</th><th>น้ำ เดิม</th><th style="width:110px">น้ำ ใหม่</th><th>ไฟ เดิม</th><th style="width:110px">ไฟ ใหม่</th><th>หมายเหตุ</th></tr></thead><tbody>
     ${rows.map(b => { const mxW = (b.mx || []).filter(m => m.k === 'w'), mxE = (b.mx || []).filter(m => m.k === 'e'), nm = db.get('tenants', b.tenantId)?.meters || {};
-      return `<tr style="height:30px"><td>${b.room}</td><td>${esc(b.tenantName)}${mxW.length || mxE.length ? ` <small>(${esc([b.noW ? '' : nm.w?.[0], b.selfE ? '' : nm.e?.[0]].filter(Boolean).join(' / '))})</small>` : ''}</td>${b.noW ? '<td colspan="2">ขอน้ำประปาเอง</td>' : `<td>${b.wPrev ?? ''}</td><td></td>`}${b.selfE ? '<td colspan="2">ขอไฟฟ้าเอง</td>' : `<td>${b.ePrev ?? ''}</td><td></td>`}<td></td></tr>`
+      return `<tr style="height:30px"><td>${b.room}</td><td>${esc(b.tenantName)}${mxW.length || mxE.length ? ` <small>(${esc([waterSelf(b) === 'self' ? '' : nm.w?.[0], b.selfE ? '' : nm.e?.[0]].filter(Boolean).join(' / '))})</small>` : ''}</td>${waterSelf(b) === 'self' ? '<td colspan="2">ขอประปาเอง</td>' : `<td>${b.wPrev ?? ''}</td><td></td>`}${b.selfE ? '<td colspan="2">ขอไฟฟ้าเอง</td>' : `<td>${b.ePrev ?? ''}</td><td></td>`}<td></td></tr>`
         + Array.from({ length: Math.max(mxW.length, mxE.length) }, (_, i) => `<tr style="height:30px"><td></td><td>↳ ${esc([mxW[i]?.name, mxE[i]?.name].filter(Boolean).join(' / '))}</td><td>${mxW[i]?.prev ?? ''}</td><td></td><td>${mxE[i]?.prev ?? ''}</td><td></td><td></td></tr>`).join(''); }).join('')}
     </tbody></table></div>`);
 }

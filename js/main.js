@@ -150,6 +150,7 @@ function renderShell() {
     </nav>
     <main>
       <div class="statusbar" id="statusbar"></div>
+      <div id="auth-notice"></div>
       <div id="meter-notice"></div>
       <section id="view"></section>
     </main>
@@ -194,8 +195,22 @@ function renderStatus(st) {
   el.querySelector('[data-print]').onclick = () => printScreen();
   backupPill(el, st.server);
   meterNotice();
+  authNotice(st);
   el.querySelector('[data-sync]')?.addEventListener('click', () => sync.run());
-  el.querySelector('[data-reauth]')?.addEventListener('click', () => openReauth(() => { sync.tokenReady(); sync.run(); renderShell(); }));
+  el.querySelector('[data-reauth]')?.addEventListener('click', reauth);
+}
+const reauth = () => openReauth(() => { sync.tokenReady(); sync.run(); renderShell(); });
+
+// แถบแดง "หมดเวลาเข้าสู่ระบบ" (session บน server อยู่ได้ 6 ชม.): ปิดไม่ได้จนกว่าจะเข้าสู่ระบบใหม่ เพราะระหว่างนี้เครื่องไม่รับ-ส่งข้อมูล
+//   รู้ตอนซิงก์รอบถัดไป (ทุก 5 นาที หรือหลังบันทึกข้อมูล) · ออฟไลน์อยู่ไม่แสดง เพราะยังเข้าสู่ระบบไม่ได้
+function authNotice(st) {
+  const el = $('#auth-notice'); if (!el) return;
+  const s = auth.current();
+  if (!st.server || !st.online || !s || (s.token && !st.needAuth)) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="meter-notice auth-notice no-print" role="alert"><span class="msg">🔴 หมดเวลาเข้าสู่ระบบ — เครื่องนี้หยุดรับส่งข้อมูลกับระบบกลาง${st.pending ? ` · มี ${st.pending} รายการยังไม่ขึ้นระบบ` : ''}
+    <small>ข้อมูลที่บันทึกไว้ยังอยู่ในเครื่อง กรุณาเข้าสู่ระบบใหม่เพื่ออัปโหลดและดึงข้อมูลล่าสุด</small></span>
+    <button class="btn pri" data-relogin>เข้าสู่ระบบใหม่</button></div>`;
+  el.querySelector('[data-relogin]').onclick = reauth;
 }
 
 // เตือนจดมิเตอร์น้ำประปา-ไฟฟ้า (ตัวอักษรแดงกระพริบใต้แถบสถานะ)
